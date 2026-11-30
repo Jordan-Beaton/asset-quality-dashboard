@@ -453,7 +453,7 @@ export default function ProjectReportsPage() {
   useEffect(() => {
     void (async () => {
       setNoiLoading(true);
-      const [pointResult, itpResult, manualResult] = await Promise.all([
+      const [pointResult, itpResult, manualResult, detailResult] = await Promise.all([
         supabase
           .from("project_noi_points")
           .select("id,itp_id,section_number,activity_description,intervention_type,planned_date,noi_number,status")
@@ -470,7 +470,10 @@ export default function ProjectReportsPage() {
           .eq("project_key", "wadden-sea")
           .eq("client_visible", true)
           .order("inspection_date", { ascending: true }),
+        // Location and duration entered against each point on Overall Inspections / the NOI Creator.
+        supabase.from("project_noi_attendees").select("point_id,location,duration").eq("project_key", "wadden-sea"),
       ]);
+      const detailByPoint = new Map((detailResult.error ? [] : detailResult.data || []).map((row) => [String(row.point_id), row]));
       if (pointResult.error || itpResult.error) {
         setMessage(`NOI lookahead data failed to load: ${pointResult.error?.message || itpResult.error?.message}`);
         setNoiLoading(false);
@@ -479,6 +482,7 @@ export default function ProjectReportsPage() {
       const itps = new Map((itpResult.data || []).map((itp) => [String(itp.id), itp]));
       const liveRecords = (pointResult.data || []).map((point): NoiRecord => {
         const itp = itps.get(String(point.itp_id));
+        const detail = detailByPoint.get(String(point.id));
         const startDate = point.planned_date ? new Date(`${point.planned_date}T00:00:00`) : null;
         return {
           id: `ims-noi-${point.id}`,
@@ -491,8 +495,8 @@ export default function ProjectReportsPage() {
           inspectionType: String(point.intervention_type || ""),
           inspectionDateRaw: String(point.planned_date || ""),
           noiReceived: String(point.noi_number || ""),
-          location: "",
-          witnessHours: "",
+          location: String(detail?.location || ""),
+          witnessHours: String(detail?.duration || ""),
           startDate,
           endDate: startDate,
           dateConfidence: startDate ? "Exact" : "Unresolved",

@@ -61,25 +61,29 @@ export function lookaheadWindow(today = todayLondon()) {
 const clean = (value: unknown) => String(value ?? "").trim();
 
 export async function loadLookaheadRecords(service: SupabaseClient, projectKey: string, window = lookaheadWindow()): Promise<LookaheadRecord[]> {
-  const [points, itps, manual] = await Promise.all([
+  const [points, itps, details, manual] = await Promise.all([
     service.from("project_noi_points").select("id,itp_id,section_number,activity_description,intervention_type,planned_date,noi_number,status").eq("project_key", projectKey).gte("planned_date", window.start).lte("planned_date", window.end),
     service.from("project_itps").select("id,document_number,supplier,scope,package_name").eq("project_key", projectKey),
+    service.from("project_noi_attendees").select("point_id,location,duration").eq("project_key", projectKey),
     service.from("project_manual_inspections").select("id,title,itp_reference,supplier,intervention_type,inspection_date,duration,location,status,noi_number").eq("project_key", projectKey).eq("client_visible", true).gte("inspection_date", window.start).lte("inspection_date", window.end),
   ]);
   if (points.error) throw new Error(`The NOI points could not be read: ${points.error.message}`);
   if (itps.error) throw new Error(`The ITPs could not be read: ${itps.error.message}`);
+  if (details.error) throw new Error(`The inspection details could not be read: ${details.error.message}`);
   if (manual.error) throw new Error(`The manual inspections could not be read: ${manual.error.message}`);
 
   const byId = new Map((itps.data || []).map((itp) => [String(itp.id), itp]));
+  const detailByPoint = new Map((details.data || []).map((d) => [String(d.point_id), d]));
   const byNumber = new Map((itps.data || []).map((itp) => [clean(itp.document_number).toLowerCase(), itp]));
   const records: LookaheadRecord[] = [];
   for (const point of points.data || []) {
     const itp = byId.get(String(point.itp_id));
+    const detail = detailByPoint.get(String(point.id));
     records.push({
       packageName: clean(itp?.package_name), supplier: clean(itp?.supplier), itpReference: clean(itp?.document_number),
       activity: `${point.section_number ? `${point.section_number} · ` : ""}${point.activity_description || "Inspection activity"}`,
       type: clean(point.intervention_type), date: clean(point.planned_date).slice(0, 10), noi: clean(point.noi_number),
-      location: "", hours: "", status: clean(point.status) || "Planned",
+      location: clean(detail?.location), hours: clean(detail?.duration), status: clean(point.status) || "Planned",
     });
   }
   for (const row of manual.data || []) {
@@ -138,12 +142,12 @@ export function buildLookaheadPdf(projectLabel: string, records: LookaheadRecord
       startY: 47,
       theme: "grid",
       margin: { left: margin, right: margin, bottom: 15 },
-      head: [["Package", "Supplier", "Task / ITP Activity", "Inspection Type", "Date", "NOI", "Location", "Hours"]],
-      body: records.map((r) => [r.packageName, r.supplier, r.activity, r.type || "-", longDate(r.date), r.noi || "-", r.location || "-", r.hours || "-"]),
+      head: [["Supplier", "Task / ITP Activity", "Inspection Type", "Date", "NOI", "Location", "Time / Duration"]],
+      body: records.map((r) => [r.supplier, r.activity, r.type || "-", longDate(r.date), r.noi || "-", r.location || "-", r.hours || "-"]),
       headStyles: { fillColor: [0, 86, 112], textColor: [255, 255, 255], fontStyle: "bold" },
       styles: { fontSize: 7.2, cellPadding: 1.8, textColor: [0, 0, 0], lineColor: [208, 208, 206], lineWidth: 0.2, valign: "middle" },
       alternateRowStyles: { fillColor: [236, 236, 231] },
-      columnStyles: { 0: { cellWidth: 22 }, 1: { cellWidth: 30 }, 2: { cellWidth: 78 }, 3: { cellWidth: 22 }, 4: { cellWidth: 30 }, 5: { cellWidth: 16, halign: "center" }, 6: { cellWidth: 62 }, 7: { cellWidth: 17, halign: "center" } },
+      columnStyles: { 0: { cellWidth: 40 }, 1: { cellWidth: 78 }, 2: { cellWidth: 24 }, 3: { cellWidth: 34 }, 4: { cellWidth: 18, halign: "center" }, 5: { cellWidth: 48 }, 6: { cellWidth: 35, halign: "center" } },
     });
 
     doc.addPage();
@@ -190,21 +194,33 @@ const esc = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;"
 
 export function buildLookaheadHtml(projectLabel: string, records: LookaheadRecord[], window = lookaheadWindow(), isTest = false) {
   const s = summarise(records, window);
-  const tile = (label: string, value: number) => `<td style="padding:10px 14px;border:1px solid #D0D0CE;border-radius:8px;text-align:center"><div style="font-size:24px;font-weight:700;color:#005670">${value}</div><div style="font-size:12px;color:#53565A">${label}</div></td>`;
+  const font = "font-family:Arial,Helvetica,sans-serif;";
+  const tile = (label: string, value: number, colour: string) => `<td width="33%" style="padding:0 4px"><div style="background:#ECECE7;border-radius:10px;padding:14px 8px;text-align:center;border-top:4px solid ${colour}"><div style="${font}font-size:28px;line-height:32px;font-weight:700;color:#000000">${value}</div><div style="${font}font-size:12px;color:#53565A;margin-top:2px">${label}</div></div></td>`;
+  const busiest = Math.max(1, ...s.perWeek.map((w) => w.count));
+  const weekRow = (w: { week: string; count: number }, i: number) => {
+    const pct = w.count ? Math.max(6, Math.round((w.count / busiest) * 100)) : 0;
+    return `<tr><td style="${font}font-size:13px;color:#53565A;padding:5px 12px 5px 0;white-space:nowrap">W${i + 1} · ${esc(shortDate(w.week))}</td><td width="100%" style="padding:5px 0"><div style="background:#ECECE7;border-radius:6px;height:14px"><div style="background:#005670;border-radius:6px;height:14px;width:${pct}%"></div></div></td><td style="${font}font-size:13px;font-weight:700;color:#000000;padding:5px 0 5px 12px;text-align:right">${w.count || "–"}</td></tr>`;
+  };
+  const typePill = (t: string) => t ? `<span style="${font}font-size:11px;font-weight:700;color:#ffffff;background:${/H/i.test(t) ? "#F93822" : "#005670"};border-radius:10px;padding:2px 8px">${esc(t)}</span>` : "";
+  const next = records.slice(0, 6).map((r) => `<tr><td style="${font}font-size:13px;color:#53565A;padding:8px 12px 8px 0;border-top:1px solid #D0D0CE;white-space:nowrap;vertical-align:top">${esc(shortDate(r.date))}</td><td style="${font}font-size:13px;color:#000000;padding:8px 8px 8px 0;border-top:1px solid #D0D0CE;vertical-align:top"><strong>${esc(r.supplier || r.packageName || "Inspection")}</strong><br><span style="color:#53565A">${esc(r.activity)}</span></td><td style="padding:8px 0;border-top:1px solid #D0D0CE;text-align:right;vertical-align:top">${typePill(r.type)}</td></tr>`).join("");
+  const more = records.length > 6 ? `<p style="${font}font-size:12px;color:#53565A;margin:8px 0 0">and ${records.length - 6} more in the attached PDF.</p>` : "";
+  const heading = (text: string) => `<div style="${font}font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#005670;margin:26px 0 10px">${text}</div>`;
   const body = records.length
-    ? `<p style="margin:0 0 14px">The eight-week inspection lookahead for <strong>${esc(projectLabel)}</strong> is attached as a PDF. It covers <strong>${esc(longDate(window.start))}</strong> to <strong>${esc(longDate(window.end))}</strong>.</p>
-       <table role="presentation" style="border-collapse:separate;border-spacing:8px 0;margin:0 0 14px"><tr>${tile("Inspections planned", s.total)}${tile("Hold points", s.hold)}${tile("Witness points", s.witness)}</tr></table>
-       <table style="border-collapse:collapse;font-size:13px;margin:0 0 14px"><tr><th style="text-align:left;padding:4px 14px 4px 0;color:#53565A">Week commencing</th><th style="text-align:right;padding:4px 0;color:#53565A">Inspections</th></tr>
-       ${s.perWeek.map((w, i) => `<tr><td style="padding:3px 14px 3px 0">W${i + 1} · ${esc(longDate(w.week))}</td><td style="text-align:right">${w.count || "–"}</td></tr>`).join("")}</table>`
-    : `<p style="margin:0 0 14px">The eight-week inspection lookahead for <strong>${esc(projectLabel)}</strong> is attached as a PDF.</p>
-       <p style="margin:0 0 14px;padding:12px 14px;background:#ECECE7;border-radius:8px"><strong>There are no scheduled inspections planned</strong> between ${esc(longDate(window.start))} and ${esc(longDate(window.end))}.</p>`;
-  return `<div style="font-family:Arial,sans-serif;max-width:640px;color:#000000">
-    <div style="background:#005670;color:#ffffff;padding:18px 24px;border-radius:12px 12px 0 0"><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase">Enshore Subsea</div><div style="font-size:20px;font-weight:700">${esc(projectLabel)} · Eight-week inspection lookahead</div></div>
-    <div style="border:1px solid #D0D0CE;border-top:none;padding:24px;border-radius:0 0 12px 12px">
-      ${isTest ? `<p style="margin:0 0 14px;padding:8px 12px;background:#ECECE7;border-radius:8px;font-size:13px"><strong>Test send.</strong> Only you received this. Nothing has gone to the client.</p>` : ""}
+    ? `<p style="${font}font-size:15px;line-height:1.5;color:#000000;margin:0 0 18px">Please find attached the eight-week inspection lookahead for <strong>${esc(projectLabel)}</strong>, covering <strong>${esc(longDate(window.start))}</strong> to <strong>${esc(longDate(window.end))}</strong>.</p>
+       <table role="presentation" width="100%" style="border-collapse:collapse;margin:0 -4px"><tr>${tile("Inspections planned", s.total, "#005670")}${tile("Hold points", s.hold, "#F93822")}${tile("Witness points", s.witness, "#FFAD00")}</tr></table>
+       ${heading("Week by week")}
+       <table role="presentation" width="100%" style="border-collapse:collapse">${s.perWeek.map(weekRow).join("")}</table>
+       ${heading("Coming up next")}
+       <table role="presentation" width="100%" style="border-collapse:collapse">${next}</table>${more}`
+    : `<p style="${font}font-size:15px;line-height:1.5;color:#000000;margin:0 0 18px">Please find attached the eight-week inspection lookahead for <strong>${esc(projectLabel)}</strong>.</p>
+       <div style="background:#ECECE7;border-radius:10px;padding:18px 20px;border-left:4px solid #005670;${font}font-size:15px;color:#000000"><strong>There are no scheduled inspections planned</strong><br><span style="color:#53565A;font-size:13px">${esc(longDate(window.start))} to ${esc(longDate(window.end))}</span></div>`;
+  return `<div style="background:#ECECE7;padding:24px 12px"><div style="max-width:620px;margin:0 auto">
+    <div style="background:#005670;color:#ffffff;padding:22px 28px;border-radius:14px 14px 0 0"><div style="${font}font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85">Enshore Subsea</div><div style="${font}font-size:22px;font-weight:700;margin-top:4px">${esc(projectLabel)}</div><div style="${font}font-size:14px;margin-top:2px">Eight-week inspection lookahead · w/c ${esc(shortDate(window.start))}</div></div>
+    <div style="background:#ffffff;padding:26px 28px 22px;border-radius:0 0 14px 14px">
+      ${isTest ? `<p style="${font}margin:0 0 16px;padding:9px 12px;background:#ECECE7;border-radius:8px;font-size:13px;color:#000000"><strong>Test send.</strong> Only you received this. Nothing has gone to the client.</p>` : ""}
       ${body}
-      <p style="font-size:12px;color:#53565A;margin:18px 0 0">Dates are taken from the Enshore IMS and may change. This email is sent automatically every week. Contact Enshore Subsea if you would like to be added to or removed from it.</p>
-    </div></div>`;
+      <p style="${font}font-size:12px;line-height:1.5;color:#53565A;margin:26px 0 0;padding-top:14px;border-top:1px solid #D0D0CE">Dates come from the Enshore IMS and may change. This email is sent automatically every Wednesday. To be added or removed, please contact Enshore Subsea.</p>
+    </div></div></div>`;
 }
 
 export async function sendLookahead(service: SupabaseClient, args: { projectKey: string; to: LookaheadRecipient[]; isTest?: boolean }): Promise<{ sent: number; records: number }> {
