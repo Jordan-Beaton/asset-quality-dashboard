@@ -1,0 +1,78 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { NextResponse } from "next/server";
+import { ItpWorkflowError, resolveActor, serviceClient } from "../../../../src/lib/itpWorkflowServer";
+import { PROJECTS, getSettings, runWeeklyLookahead, sendLookahead, type LookaheadRecipient } from "../../../../src/lib/lookaheadEmail";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+// GET: called by the scheduler (see vercel.json) at 11:00 and 12:00 UTC on Wednesdays; it sends the weekly Wadden Sea eight-week
+//      lookahead once, at midday UK time. Add ?dry=1 to see what would happen without sending anything.
+// POST: from the Project Reports page. { action: "save", ... } changes the recipients and the on/off switch (Admin or Manager);
+//      { action: "test" } sends the real email to the signed-in person only.
+
+const headers = { "Cache-Control": "no-store" };
+const sha256 = (value: string) => createHash("sha256").update(value).digest();
+const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+
+function fail(error: unknown, fallback: string) {
+  if (error instanceof ItpWorkflowError) return NextResponse.json({ error: error.message }, { status: error.status, headers });
+  return NextResponse.json({ error: error instanceof Error ? error.message : fallback }, { status: 500, headers });
+}
+
+export async function GET(request: Request) {
+  try {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) throw new ItpWorkflowError("The weekly lookahead is not set up on this environment.", 503);
+    const supplied = request.headers.get("authorization") || "";
+    if (!timingSafeEqual(sha256(supplied), sha256(`Bearer ${secret}`))) throw new ItpWorkflowError("Not allowed.", 401);
+    const dry = new URL(request.url).searchParams.get("dry") === "1";
+    const result = await runWeeklyLookahead(serviceClient(), { dry });
+    return NextResponse.json({ dryRun: dry, ...result }, { headers });
+  } catch (error) {
+    return fail(error, "The weekly lookahead could not run.");
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const service = serviceClient();
+    const actor = await resolveActor(service);
+    if (!actor.isAdmin && !actor.isManager) throw new ItpWorkflowError("Only an Admin or Manager can change or test the weekly lookahead email.", 403);
+    const body = (await request.json().catch(() => ({}))) as { action?: string; projectKey?: string; enabled?: boolean; recipients?: Array<{ email?: string; name?: string }> };
+    const projectKey = String(body.projectKey || "wadden-sea");
+    if (!PROJECTS[projectKey]) throw new ItpWorkflowError("Unknown project.", 400);
+
+    if (body.action === "test") {
+      const sent = await sendLookahead(service, { projectKey, to: [{ email: actor.email, name: actor.name }], isTest: true });
+      return NextResponse.json({ ok: true, message: `Test sent to ${actor.email} with ${sent.records} inspection${sent.records === 1 ? "" : "s"}. Nothing went to the client.` }, { headers });
+    }
+
+    if (body.action === "save") {
+      const seen = new Set<string>();
+      const recipients: LookaheadRecipient[] = [];
+      for (const item of body.recipients || []) {
+        const email = String(item.email || "").trim().toLowerCase();
+        if (!email) continue;
+        if (!EMAIL.test(email)) throw new ItpWorkflowError(`"${email}" is not a valid email address.`, 400);
+        if (seen.has(email)) continue;
+        seen.add(email);
+        recipients.push({ email, name: String(item.name || "").trim().slice(0, 120) || undefined });
+      }
+      if (recipients.length > 30) throw new ItpWorkflowError("The list is limited to 30 recipients.", 400);
+      const enabled = Boolean(body.enabled);
+      if (enabled && !recipients.length) throw new ItpWorkflowError("Add at least one recipient before switching the weekly email on.", 400);
+      const existing = await getSettings(service, projectKey);
+      const row = { project_key: projectKey, enabled, recipients, updated_at: new Date().toISOString(), updated_by: actor.email };
+      const { error } = existing
+        ? await service.from("project_lookahead_email_settings").update(row).eq("project_key", projectKey)
+        : await service.from("project_lookahead_email_settings").insert(row);
+      if (error) throw new ItpWorkflowError(error.message, 500);
+      return NextResponse.json({ ok: true, message: enabled ? "Saved. The email will go out every Wednesday at midday UK time." : "Saved. The weekly email is switched off." }, { headers });
+    }
+
+    throw new ItpWorkflowError("Unknown action.", 400);
+  } catch (error) {
+    return fail(error, "The request could not be completed.");
+  }
+}

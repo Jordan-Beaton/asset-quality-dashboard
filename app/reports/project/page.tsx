@@ -28,6 +28,7 @@ import { QualityPageHero } from "../../../src/components/QualityPageHero";
 import { QualityKpiCard } from "../../../src/components/QualityKpiCard";
 import { WaddenSeaOpenPoints } from "../../../src/components/WaddenSeaOpenPoints";
 import { MocRegisterAnnex } from "../../../src/components/MocRegisterAnnex";
+import { LookaheadEmailCard } from "../../../src/components/LookaheadEmailCard";
 import { ProjectWorkspaceNav } from "../../../src/components/ProjectWorkspaceNav";
 import { supabase } from "../../../src/lib/supabase";
 import { useUrlFlag, useUrlState } from "../../../src/lib/useUrlState";
@@ -1462,6 +1463,7 @@ export default function ProjectReportsPage() {
             <span>Upcoming inspection dates will appear automatically.</span>
           </div>
         )}
+        <LookaheadEmailCard projectKey="wadden-sea" />
       </section>
       ) : null}
 

@@ -314,6 +314,9 @@ function SectionProject() {
         <Step n={4}>Review the <strong>Upcoming Inspection Calendar</strong> (Upcoming, Hold points, Witness points, NOI outstanding), tick the activities to include, and use <strong>Annex Preview</strong> to <strong>Generate Word</strong> or <strong>Generate PDF</strong>.</Step>
       </div>
       <p style={pStyle}>
+        <strong>Weekly email to the client.</strong> At the bottom of the lookahead is a <strong>Weekly email to the client</strong> card (Admin or Manager). Switch it <strong>On</strong>, list the recipients one per line and press <strong>Save</strong>. Every Wednesday at midday UK time the app emails the current eight-week lookahead as a PDF with a short summary (inspections planned, Hold and Witness points, and a count per week). Only client-visible items are included, and cancelled ones are left out. If nothing is planned it still sends and says so. <strong>Send a test to me</strong> sends the real email to you alone. Switch it <strong>Off</strong> to pause it; the recipient list can be changed at any time.
+      </p>
+      <p style={pStyle}>
         The <strong>Open Points</strong> and <strong>MOC Register</strong> tabs show those project registers inside the same Project Reports page.
       </p>
     </>
