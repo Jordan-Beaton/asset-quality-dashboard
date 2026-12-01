@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useRef } from "react";
 import { formatNoiRefs, joinNoiList, splitNoiList } from "../lib/inspectionNoi";
 import type { CSSProperties, ChangeEvent } from "react";
 import { QualityPageHero } from "./QualityPageHero";
@@ -237,6 +237,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
 
   const [supplierByRecord, setSupplierByRecord] = useState<Record<string, string>>({});
   const [expandedNois, setExpandedNois] = useState<Set<string>>(new Set());
+  const [openMore, setOpenMore] = useState<Set<string>>(new Set());
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useUrlState<"all" | "complete" | "pending">("status", "all", ["all", "complete", "pending"]);
 
@@ -594,8 +595,8 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
             <table style={imsTableStyle}>
               <thead>
                 <tr>
-                  {["NOI Ref", "Supplier", "ITP Points", "Description", "Recipients", "Files", "Uploaded", "Status", "Document Pack", "Evidence", "Remove"].map(h => (
-                    <th key={h} style={imsTableHeadStyle}>{h}</th>
+                  {["NOI Ref", "Supplier", "ITP Points", "Description", "Files", "Status", "Evidence", ""].map((h, i) => (
+                    <th key={i} style={imsTableHeadStyle}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -604,91 +605,103 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                   const hasFiles = record.inspection_record_files.length > 0;
                   const points: NoiPoint[] = Array.isArray(record.point_snapshots) ? record.point_snapshots : [];
                   const recipients: Recipient[] = Array.isArray(record.recipients) ? record.recipients : [];
+                  const nois = splitNoiList(record.noi_number);
+                  const moreOpen = openMore.has(record.id);
+                  const ghostSmall: CSSProperties = { ...imsGhostButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0 };
                   return (
-                    <tr key={record.id}>
-                      <td style={{ ...imsTableCellStyle, fontWeight: 800, color: imsColours.brand }}>
-                        {(() => {
-                          const nois = splitNoiList(record.noi_number);
-                          return (
-                            <div>
-                              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => <span key={n} style={recipChip}>NOI-{n}</span>)}
-                                {nois.length > 3 && (
+                    <Fragment key={record.id}>
+                      <tr>
+                        <td style={{ ...imsTableCellStyle, fontWeight: 800, color: imsColours.brand, minWidth: 250 }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                            {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => <span key={n} style={{ ...recipChip, marginRight: 0, whiteSpace: "nowrap" }}>NOI-{n}</span>)}
+                            {nois.length > 3 && (
+                              <button
+                                type="button"
+                                aria-expanded={expandedNois.has(record.id)}
+                                onClick={() => setExpandedNois(prev => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}
+                                style={{ fontSize: 11, fontWeight: 800, color: imsColours.brand, background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit", whiteSpace: "nowrap" }}
+                              >
+                                {expandedNois.has(record.id) ? "Show less" : `+${nois.length - 3} more`}
+                              </button>
+                            )}
+                          </div>
+                          {nois.length > 1 && <div style={{ fontSize: 11, fontWeight: 600, color: imsColours.muted, marginTop: 3 }}>{nois.length} NOIs</div>}
+                        </td>
+                        <td style={{ ...imsTableCellStyle, fontWeight: 700 }}>{supplierByRecord[record.id] || <span style={{ color: imsColours.muted }}>—</span>}</td>
+                        <td style={imsTableCellStyle}>
+                          {points.slice(0, 4).map((p, i) => (
+                            <span key={i} style={tagStyle(p.intervention_type)}>{sectionLabel(p.section_number)} {p.intervention_type}</span>
+                          ))}
+                          {points.length > 4 && <span style={{ fontSize: 10, color: imsColours.muted }}>+{points.length - 4} more</span>}
+                        </td>
+                        <td style={{ ...imsTableCellStyle, maxWidth: 240 }}>
+                          <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                            {record.noi_description || "—"}
+                          </span>
+                        </td>
+                        <td style={{ ...imsTableCellStyle, textAlign: "center" }}>
+                          {hasFiles ? record.inspection_record_files.length : "—"}
+                        </td>
+                        <td style={imsTableCellStyle}><Pill status={hasFiles ? "complete" : "pending"} /></td>
+                        <td style={{ ...imsTableCellStyle, whiteSpace: "nowrap" }}>
+                          {hasFiles ? (
+                            <button style={ghostSmall} onClick={() => openEvidence(record)}>
+                              📎 Open Evidence
+                            </button>
+                          ) : (
+                            <button style={{ ...imsSecondaryButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0 }} onClick={() => openAdd(record.noi_number)}>
+                              ＋ Add Records
+                            </button>
+                          )}
+                        </td>
+                        <td style={{ ...imsTableCellStyle, whiteSpace: "nowrap" }}>
+                          <button
+                            type="button"
+                            aria-expanded={moreOpen}
+                            style={ghostSmall}
+                            onClick={() => setOpenMore(prev => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}
+                          >
+                            {moreOpen ? "Less ▴" : "More ▾"}
+                          </button>
+                        </td>
+                      </tr>
+                      {moreOpen && (
+                        <tr>
+                          <td colSpan={8} style={{ ...imsTableCellStyle, background: imsColours.page }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 28px", alignItems: "center" }}>
+                              <div style={{ fontSize: 12 }}>
+                                <strong>Uploaded</strong> {fmtDate(record.created_at)}{record.uploaded_by_name ? ` by ${record.uploaded_by_name}` : ""}
+                              </div>
+                              <div style={{ fontSize: 12, display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                                <strong style={{ marginRight: 4 }}>Recipients</strong>
+                                {recipients.length === 0 ? <span style={{ color: imsColours.muted }}>None</span> : recipients.map((r, i) => (
+                                  <span key={i} style={recipChip} title={r.email}>{r.name || r.email}</span>
+                                ))}
+                              </div>
+                              <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
+                                {hasFiles && (
                                   <button
-                                    type="button"
-                                    aria-expanded={expandedNois.has(record.id)}
-                                    onClick={() => setExpandedNois(prev => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}
-                                    style={{ fontSize: 11, fontWeight: 800, color: imsColours.brand, alignSelf: "center", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}
+                                    style={{ ...ghostSmall, opacity: packBusyId === record.id ? 0.6 : 1 }}
+                                    disabled={packBusyId === record.id}
+                                    title={`Download all ${record.inspection_record_files.length} file${record.inspection_record_files.length === 1 ? "" : "s"} as one ZIP`}
+                                    onClick={() => void downloadPack(record)}
                                   >
-                                    {expandedNois.has(record.id) ? "Show less" : `+${nois.length - 3} more`}
+                                    {packBusyId === record.id ? "Preparing..." : "Download ZIP"}
                                   </button>
                                 )}
+                                <button
+                                  style={{ ...ghostSmall, color: imsColours.danger, opacity: deletingId === record.id ? 0.6 : 1 }}
+                                  disabled={deletingId === record.id}
+                                  onClick={() => void deleteRecord(record)}
+                                >
+                                  {deletingId === record.id ? "Removing..." : "Delete record"}
+                                </button>
                               </div>
-                              {nois.length > 1 && <div style={{ fontSize: 11, fontWeight: 600, color: imsColours.muted, marginTop: 3 }}>{nois.length} NOIs</div>}
                             </div>
-                          );
-                        })()}
-                      </td>
-                      <td style={{ ...imsTableCellStyle, fontWeight: 700 }}>{supplierByRecord[record.id] || <span style={{ color: imsColours.muted }}>—</span>}</td>
-                      <td style={imsTableCellStyle}>
-                        {points.slice(0, 4).map((p, i) => (
-                          <span key={i} style={tagStyle(p.intervention_type)}>{sectionLabel(p.section_number)} {p.intervention_type}</span>
-                        ))}
-                        {points.length > 4 && <span style={{ fontSize: 10, color: imsColours.muted }}>+{points.length - 4} more</span>}
-                      </td>
-                      <td style={{ ...imsTableCellStyle, maxWidth: 220 }}>
-                        <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                          {record.noi_description || "—"}
-                        </span>
-                      </td>
-                      <td style={imsTableCellStyle}>
-                        {recipients.length === 0 ? <span style={{ color: imsColours.muted }}>—</span> : (
-                          <>
-                            {recipients.slice(0, 2).map((r, i) => (
-                              <span key={i} style={recipChip} title={r.email}>{r.name || r.email}</span>
-                            ))}
-                            {recipients.length > 2 && <span style={{ fontSize: 11, color: imsColours.muted }}>+{recipients.length - 2}</span>}
-                          </>
-                        )}
-                      </td>
-                      <td style={{ ...imsTableCellStyle, textAlign: "center" }}>
-                        {hasFiles ? record.inspection_record_files.length : "—"}
-                      </td>
-                      <td style={{ ...imsTableCellStyle, whiteSpace: "nowrap" }}>{fmtDate(record.created_at)}</td>
-                      <td style={imsTableCellStyle}><Pill status={hasFiles ? "complete" : "pending"} /></td>
-                      <td style={{ ...imsTableCellStyle, whiteSpace: "nowrap" }}>
-                        {hasFiles ? (
-                          <button
-                            style={{ ...imsGhostButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0, opacity: packBusyId === record.id ? 0.6 : 1 }}
-                            disabled={packBusyId === record.id}
-                            title={`Download all ${record.inspection_record_files.length} file${record.inspection_record_files.length === 1 ? "" : "s"} as one ZIP`}
-                            onClick={() => void downloadPack(record)}
-                          >
-                            {packBusyId === record.id ? "Preparing..." : "Download ZIP"}
-                          </button>
-                        ) : <span style={{ color: imsColours.muted }}>—</span>}
-                      </td>
-                      <td style={{ ...imsTableCellStyle, whiteSpace: "nowrap" }}>
-                        {hasFiles ? (
-                          <button style={{ ...imsGhostButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0 }} onClick={() => openEvidence(record)}>
-                            📎 Open Evidence
-                          </button>
-                        ) : (
-                          <button style={{ ...imsSecondaryButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0 }} onClick={() => openAdd(record.noi_number)}>
-                            ＋ Add Records
-                          </button>
-                        )}
-                      </td>
-                      <td style={{ ...imsTableCellStyle, whiteSpace: "nowrap" }}>
-                        <button
-                          style={{ ...imsGhostButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0, color: imsColours.danger, opacity: deletingId === record.id ? 0.6 : 1 }}
-                          disabled={deletingId === record.id}
-                          onClick={() => void deleteRecord(record)}
-                        >
-                          {deletingId === record.id ? "Removing..." : "Delete"}
-                        </button>
-                      </td>
-                    </tr>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
