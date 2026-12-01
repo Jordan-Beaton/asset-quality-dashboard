@@ -118,6 +118,9 @@ const toolbar: CSSProperties = {
   padding: "12px 16px", borderBottom: `1px solid ${imsColours.border}`, flexWrap: "wrap",
 };
 
+// NOI reference beside its own description, one row per NOI; the header uses the same grid so the columns line up.
+const noiGrid: CSSProperties = { display: "grid", gridTemplateColumns: "104px minmax(200px, 1fr)", columnGap: 14, alignItems: "start" };
+
 const filterSel: CSSProperties = {
   ...imsInputStyle, width: "auto", minHeight: 38, fontSize: 13, padding: "6px 10px",
 };
@@ -595,7 +598,10 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
             <table style={imsTableStyle}>
               <thead>
                 <tr>
-                  {["NOI Ref", "Description", "Supplier", "ITP Points", "Files", "Status", "Evidence", ""].map((h, i) => (
+                  <th style={imsTableHeadStyle} colSpan={2}>
+                    <div style={noiGrid}><span>NOI Ref</span><span>Description</span></div>
+                  </th>
+                  {["Supplier", "ITP Points", "Files", "Status", "Evidence", ""].map((h, i) => (
                     <th key={i} style={imsTableHeadStyle}>{h}</th>
                   ))}
                 </tr>
@@ -606,31 +612,48 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                   const points: NoiPoint[] = Array.isArray(record.point_snapshots) ? record.point_snapshots : [];
                   const recipients: Recipient[] = Array.isArray(record.recipients) ? record.recipients : [];
                   const nois = splitNoiList(record.noi_number);
+                  // Each NOI's own description, from the points saved on the record.
+                  const descByNoi = new Map<string, string[]>();
+                  points.forEach(p => {
+                    const n = String(p.noi_number || "").replace(/^NOI-?/i, "").trim();
+                    const d = String(p.activity_description || "").trim();
+                    if (!n || !d) return;
+                    const list = descByNoi.get(n) || [];
+                    if (!list.includes(d)) list.push(d);
+                    descByNoi.set(n, list);
+                  });
+                  // Older records saved before points carried their NOI number: split the joined description by position when the counts agree.
+                  const joinedParts = String(record.noi_description || "").split(/;\s*/).map(part => part.trim()).filter(Boolean);
+                  const byPosition = descByNoi.size === 0 && nois.length > 1 && joinedParts.length === nois.length;
+                  const describe = (n: string) =>
+                    (descByNoi.get(n) || []).join("; ")
+                    || (nois.length === 1 ? record.noi_description || "" : "")
+                    || (byPosition ? joinedParts[nois.indexOf(n)] || "" : "");
                   const moreOpen = openMore.has(record.id);
                   const ghostSmall: CSSProperties = { ...imsGhostButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0 };
                   return (
                     <Fragment key={record.id}>
                       <tr>
-                        <td style={{ ...imsTableCellStyle, fontWeight: 800, color: imsColours.brand, width: 1, verticalAlign: "top" }}>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
-                            {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => <span key={n} style={{ ...recipChip, marginRight: 0, whiteSpace: "nowrap" }}>NOI-{n}</span>)}
-                            {nois.length > 3 && (
-                              <button
-                                type="button"
-                                aria-expanded={expandedNois.has(record.id)}
-                                onClick={() => setExpandedNois(prev => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}
-                                style={{ fontSize: 11, fontWeight: 800, color: imsColours.brand, background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit", whiteSpace: "nowrap" }}
-                              >
-                                {expandedNois.has(record.id) ? "Show less" : `+${nois.length - 3} more`}
-                              </button>
-                            )}
+                        <td colSpan={2} style={{ ...imsTableCellStyle, verticalAlign: "top" }}>
+                          <div style={{ ...noiGrid, rowGap: 6, alignItems: "center" }}>
+                            {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => (
+                              <Fragment key={n}>
+                                <span style={{ ...recipChip, marginRight: 0, whiteSpace: "nowrap", fontWeight: 800, color: imsColours.brand, justifySelf: "start" }}>NOI-{n}</span>
+                                <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 13 }}>{describe(n) || "—"}</span>
+                              </Fragment>
+                            ))}
                           </div>
+                          {nois.length > 3 && (
+                            <button
+                              type="button"
+                              aria-expanded={expandedNois.has(record.id)}
+                              onClick={() => setExpandedNois(prev => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}
+                              style={{ marginTop: 6, fontSize: 11, fontWeight: 800, color: imsColours.brand, background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}
+                            >
+                              {expandedNois.has(record.id) ? "Show less" : `+${nois.length - 3} more`}
+                            </button>
+                          )}
                           {nois.length > 1 && <div style={{ fontSize: 11, fontWeight: 600, color: imsColours.muted, marginTop: 3 }}>{nois.length} NOIs</div>}
-                        </td>
-                        <td style={{ ...imsTableCellStyle, minWidth: 220, maxWidth: 320, verticalAlign: "top" }}>
-                          <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                            {record.noi_description || "—"}
-                          </span>
                         </td>
                         <td style={{ ...imsTableCellStyle, fontWeight: 700 }}>{supplierByRecord[record.id] || <span style={{ color: imsColours.muted }}>—</span>}</td>
                         <td style={imsTableCellStyle}>
