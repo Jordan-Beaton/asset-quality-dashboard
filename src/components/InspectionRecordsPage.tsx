@@ -242,6 +242,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
   const [expandedNois, setExpandedNois] = useState<Set<string>>(new Set());
   const [openMore, setOpenMore] = useState<Set<string>>(new Set());
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [filterSupplier, setFilterSupplier] = useUrlState<string>("supplier", "all");
   const [filterStatus, setFilterStatus] = useUrlState<"all" | "complete" | "pending">("status", "all", ["all", "complete", "pending"]);
 
   async function deleteRecord(record: InspectionRecord) {
@@ -555,7 +556,10 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
 
   const totalComplete = records.filter(r => r.inspection_record_files.length > 0).length;
   const totalPending = records.length - totalComplete;
+  // A record can list more than one supplier ("A, B"), so it matches any of them.
+  const supplierOptions = Array.from(new Set(Object.values(supplierByRecord).flatMap(value => value.split(", ")).map(name => name.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
   const filtered = records.filter(r => {
+    if (filterSupplier !== "all" && !(supplierByRecord[r.id] || "").split(", ").map(name => name.trim()).includes(filterSupplier)) return false;
     if (filterStatus === "all") return true;
     const hasFiles = r.inspection_record_files.length > 0;
     return filterStatus === "complete" ? hasFiles : !hasFiles;
@@ -583,6 +587,13 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
             <option value="complete">Complete</option>
             <option value="pending">Pending records</option>
           </select>
+          <select style={filterSel} value={filterSupplier} onChange={e => setFilterSupplier(e.target.value)} aria-label="Filter by supplier">
+            <option value="all">Supplier: All</option>
+            {supplierOptions.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+          {filterSupplier !== "all" && (
+            <button type="button" style={{ ...imsGhostButtonStyle, fontSize: 12, padding: "6px 12px", minHeight: 0 }} onClick={() => setFilterSupplier("all")}>Clear filter</button>
+          )}
         </div>
 
         {loading ? (
@@ -601,7 +612,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                   <th style={imsTableHeadStyle} colSpan={2}>
                     <div style={noiGrid}><span>NOI Ref</span><span>Description</span></div>
                   </th>
-                  {["Supplier", "ITP Points", "Files", "Status", "Evidence", ""].map((h, i) => (
+                  {["Supplier", "ITP Points", "Files", "Status", "Evidence", "More"].map((h, i) => (
                     <th key={i} style={imsTableHeadStyle}>{h}</th>
                   ))}
                 </tr>
@@ -638,8 +649,8 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                           <div style={{ ...noiGrid, rowGap: 6, alignItems: "center" }}>
                             {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => (
                               <Fragment key={n}>
-                                <span style={{ ...recipChip, marginRight: 0, whiteSpace: "nowrap", fontWeight: 800, color: imsColours.brand, justifySelf: "start" }}>NOI-{n}</span>
-                                <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 13 }}>{describe(n) || "—"}</span>
+                                <span style={{ ...recipChip, marginRight: 0, whiteSpace: "nowrap", fontWeight: 400, color: imsColours.brand, justifySelf: "start" }}>NOI-{n}</span>
+                                <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 13, fontWeight: 400 }}>{describe(n) || "—"}</span>
                               </Fragment>
                             ))}
                           </div>
@@ -655,7 +666,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                           )}
                           {nois.length > 1 && <div style={{ fontSize: 11, fontWeight: 600, color: imsColours.muted, marginTop: 3 }}>{nois.length} NOIs</div>}
                         </td>
-                        <td style={{ ...imsTableCellStyle, fontWeight: 700 }}>{supplierByRecord[record.id] || <span style={{ color: imsColours.muted }}>—</span>}</td>
+                        <td style={{ ...imsTableCellStyle, fontWeight: 400 }}>{supplierByRecord[record.id] || <span style={{ color: imsColours.muted }}>—</span>}</td>
                         <td style={imsTableCellStyle}>
                           {points.slice(0, 4).map((p, i) => (
                             <span key={i} style={tagStyle(p.intervention_type)}>{sectionLabel(p.section_number)} {p.intervention_type}</span>
