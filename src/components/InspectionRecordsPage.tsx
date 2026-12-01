@@ -65,6 +65,12 @@ type InspectionRecord = {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+function chunked(values: string[], size = 80) {
+  const out: string[][] = [];
+  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
+  return out;
+}
+
 // Manual inspections have no ITP section number.
 const sectionLabel = (section: string | null | undefined) => (section ? `§${section}` : "Manual");
 
@@ -229,9 +235,63 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
   const [uploadingMore, setUploadingMore] = useState(false);
   const moreFileRef = useRef<HTMLInputElement>(null);
 
+  const [supplierByRecord, setSupplierByRecord] = useState<Record<string, string>>({});
+  const [expandedNois, setExpandedNois] = useState<Set<string>>(new Set());
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useUrlState<"all" | "complete" | "pending">("status", "all", ["all", "complete", "pending"]);
 
+  async function deleteRecord(record: InspectionRecord) {
+    const files = record.inspection_record_files.length;
+    const label = formatNoiRefs(record.noi_number);
+    const ok = window.confirm(`Delete the inspection record for ${label}?\n\n${files ? `This also permanently deletes its ${files} file${files === 1 ? "" : "s"}. ` : ""}It cannot be undone.`);
+    if (!ok) return;
+    setDeletingId(record.id);
+    try {
+      const response = await fetch("/api/projects/inspection-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", recordId: record.id }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "The record could not be deleted.");
+      setRecords(prev => prev.filter(r => r.id !== record.id));
+      showMsg(`Deleted the record for ${label}.`, "ok");
+    } catch (err) {
+      showMsg(err instanceof Error ? err.message : "The record could not be deleted.", "err");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   // ── Data loading ──────────────────────────────────────────────────────────
+
+  // The supplier of a record comes from the ITP behind its points (or the supplier on a manual inspection).
+  const loadSuppliers = useCallback(async (list: InspectionRecord[]) => {
+    const ids = new Set<string>();
+    list.forEach(r => (Array.isArray(r.point_snapshots) ? r.point_snapshots : []).forEach(p => { if (p?.id) ids.add(String(p.id)); }));
+    const pointIds = Array.from(ids).filter(id => !id.startsWith("manual-"));
+    const manualIds = Array.from(ids).filter(id => id.startsWith("manual-")).map(id => id.slice(7));
+    const { data: itps } = await supabase.from("project_itps").select("id,document_number,supplier").eq("project_key", projectKey);
+    const supplierByItpId = new Map((itps || []).map((i: { id: string; supplier: string | null }) => [String(i.id), String(i.supplier || "").trim()]));
+    const supplierByItpNumber = new Map((itps || []).map((i: { document_number: string | null; supplier: string | null }) => [String(i.document_number || "").trim().toLowerCase(), String(i.supplier || "").trim()]));
+    const supplierByPoint = new Map<string, string>();
+    for (const part of chunked(pointIds)) {
+      const { data } = await supabase.from("project_noi_points").select("id,itp_id").in("id", part);
+      (data || []).forEach((row: { id: string; itp_id: string | null }) => supplierByPoint.set(String(row.id), supplierByItpId.get(String(row.itp_id)) || ""));
+    }
+    for (const part of chunked(manualIds)) {
+      const { data } = await supabase.from("project_manual_inspections").select("id,itp_reference,supplier").in("id", part);
+      (data || []).forEach((row: { id: string; itp_reference: string | null; supplier: string | null }) =>
+        supplierByPoint.set(`manual-${row.id}`, supplierByItpNumber.get(String(row.itp_reference || "").trim().toLowerCase()) || String(row.supplier || "").trim()));
+    }
+    const result: Record<string, string> = {};
+    list.forEach(r => {
+      const names = new Set<string>();
+      (Array.isArray(r.point_snapshots) ? r.point_snapshots : []).forEach(p => { const name = supplierByPoint.get(String(p?.id)); if (name) names.add(name); });
+      result[r.id] = Array.from(names).join(", ");
+    });
+    setSupplierByRecord(result);
+  }, [projectKey]);
 
   const loadRecords = useCallback(async () => {
     setLoading(true);
@@ -240,9 +300,12 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
       .select("*, inspection_record_files(*)")
       .eq("project_key", projectKey)
       .order("created_at", { ascending: false });
-    if (!error && data) setRecords(data as InspectionRecord[]);
+    if (!error && data) {
+      setRecords(data as InspectionRecord[]);
+      void loadSuppliers(data as InspectionRecord[]);
+    }
     setLoading(false);
-  }, [projectKey]);
+  }, [projectKey, loadSuppliers]);
 
   const loadNoiNumbers = useCallback(async () => {
     const { data } = await supabase
@@ -531,7 +594,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
             <table style={imsTableStyle}>
               <thead>
                 <tr>
-                  {["NOI Ref", "ITP Points", "Description", "Recipients", "Files", "Uploaded", "Status", "Document Pack", "Evidence"].map(h => (
+                  {["NOI Ref", "Supplier", "ITP Points", "Description", "Recipients", "Files", "Uploaded", "Status", "Document Pack", "Evidence", "Remove"].map(h => (
                     <th key={h} style={imsTableHeadStyle}>{h}</th>
                   ))}
                 </tr>
@@ -549,14 +612,24 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                           return (
                             <div>
                               <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                {nois.slice(0, 3).map(n => <span key={n} style={recipChip}>NOI-{n}</span>)}
-                                {nois.length > 3 && <span style={{ fontSize: 11, color: imsColours.muted, alignSelf: "center" }}>+{nois.length - 3} more</span>}
+                                {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => <span key={n} style={recipChip}>NOI-{n}</span>)}
+                                {nois.length > 3 && (
+                                  <button
+                                    type="button"
+                                    aria-expanded={expandedNois.has(record.id)}
+                                    onClick={() => setExpandedNois(prev => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}
+                                    style={{ fontSize: 11, fontWeight: 800, color: imsColours.brand, alignSelf: "center", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}
+                                  >
+                                    {expandedNois.has(record.id) ? "Show less" : `+${nois.length - 3} more`}
+                                  </button>
+                                )}
                               </div>
                               {nois.length > 1 && <div style={{ fontSize: 11, fontWeight: 600, color: imsColours.muted, marginTop: 3 }}>{nois.length} NOIs</div>}
                             </div>
                           );
                         })()}
                       </td>
+                      <td style={{ ...imsTableCellStyle, fontWeight: 700 }}>{supplierByRecord[record.id] || <span style={{ color: imsColours.muted }}>—</span>}</td>
                       <td style={imsTableCellStyle}>
                         {points.slice(0, 4).map((p, i) => (
                           <span key={i} style={tagStyle(p.intervention_type)}>{sectionLabel(p.section_number)} {p.intervention_type}</span>
@@ -605,6 +678,15 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                             ＋ Add Records
                           </button>
                         )}
+                      </td>
+                      <td style={{ ...imsTableCellStyle, whiteSpace: "nowrap" }}>
+                        <button
+                          style={{ ...imsGhostButtonStyle, fontSize: 11, padding: "5px 10px", minHeight: 0, color: imsColours.danger, opacity: deletingId === record.id ? 0.6 : 1 }}
+                          disabled={deletingId === record.id}
+                          onClick={() => void deleteRecord(record)}
+                        >
+                          {deletingId === record.id ? "Removing..." : "Delete"}
+                        </button>
                       </td>
                     </tr>
                   );

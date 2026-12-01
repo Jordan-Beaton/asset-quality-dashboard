@@ -6,6 +6,7 @@ import { buildPackUrl } from "../../../../src/lib/inspectionPack";
 import { describePack, ensureStoredPack } from "../../../../src/lib/inspectionPackStorage";
 import { buildInspectionEmailHtml } from "../../../../src/lib/inspectionRecordEmail";
 import { formatNoiRefs } from "../../../../src/lib/inspectionNoi";
+import { resolveActor } from "../../../../src/lib/itpWorkflowServer";
 
 const STORAGE_BUCKET = "project-documents";
 
@@ -46,6 +47,27 @@ export async function POST(request: Request) {
       const { count } = await supabase.from("inspection_record_files").select("id", { count: "exact", head: true }).eq("record_id", recordId);
       if (!count) return NextResponse.json({ error: "There are no files on this record yet." }, { status: 404 });
       return NextResponse.json({ url: buildPackUrl(new URL(request.url).origin, recordId) });
+    }
+
+    // Removes a record with its files (from storage too), notification history and the record itself. Admin or Manager only.
+    if (body.action === "delete") {
+      let actor;
+      try {
+        actor = await resolveActor(supabase);
+      } catch (error) {
+        return NextResponse.json({ error: error instanceof Error ? error.message : "Sign in to continue." }, { status: 401 });
+      }
+      if (!actor.isAdmin && !actor.isManager) return NextResponse.json({ error: "Only an Admin or Manager can delete an inspection record." }, { status: 403 });
+      const { data: existing } = await supabase.from("inspection_records").select("id").eq("id", recordId).maybeSingle();
+      if (!existing) return NextResponse.json({ error: "That record no longer exists." }, { status: 404 });
+      const { data: fileRows } = await supabase.from("inspection_record_files").select("file_path").eq("record_id", recordId);
+      const paths = (fileRows || []).map((row: { file_path: string | null }) => row.file_path).filter(Boolean) as string[];
+      if (paths.length) await supabase.storage.from(STORAGE_BUCKET).remove(paths);
+      await supabase.from("inspection_record_notifications").delete().eq("record_id", recordId);
+      await supabase.from("inspection_record_files").delete().eq("record_id", recordId);
+      const { error: deleteError } = await supabase.from("inspection_records").delete().eq("id", recordId);
+      if (deleteError) return NextResponse.json({ error: deleteError.message }, { status: 500 });
+      return NextResponse.json({ ok: true, files: paths.length });
     }
 
     // Load record + files

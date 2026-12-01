@@ -603,6 +603,7 @@ function SectionRecords() {
         <Step n={4}>Add <strong>Recipients</strong>: name and email, then <strong>Add</strong>.</Step>
         <Step n={5}>Under <strong>Attach Records</strong> choose the files. PDF, Word, Excel, PowerPoint files and photos can all be attached, and several at once. Files can be added in more than one go and removed again. When the record covers several NOIs each file has <strong>Applies to</strong> tick boxes (all ticked means it applies to every NOI). Add optional <strong>Notes</strong>.</Step>
         <Step n={6}>Click <strong>Save Record</strong>. If you added recipients the button reads <strong>Save &amp; Send Notification</strong> and they are emailed as long as there is at least one file.</Step>
+        <Step n={7}>In the register, the <strong>Supplier</strong> column shows who the record is for (taken from the ITP). When a record covers more than three NOIs, click <strong>+N more</strong> to show them all, and <strong>Show less</strong> to fold them away. <strong>Delete</strong> (Admin or Manager) removes a record together with its files, after a confirmation, and cannot be undone.</Step>
       </div>
       <div style={mockPanel}>
         <div style={mockLabel}>Inspection Records</div>
