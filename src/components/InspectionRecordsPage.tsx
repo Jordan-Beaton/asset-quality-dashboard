@@ -645,7 +645,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                   return (
                     <Fragment key={record.id}>
                       <tr>
-                        <td colSpan={2} style={{ ...imsTableCellStyle, verticalAlign: "top" }}>
+                        <td colSpan={2} className="ims-weight-normal" style={{ ...imsTableCellStyle, verticalAlign: "top" }}>
                           <div style={{ ...noiGrid, rowGap: 6, alignItems: "center" }}>
                             {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => (
                               <Fragment key={n}>

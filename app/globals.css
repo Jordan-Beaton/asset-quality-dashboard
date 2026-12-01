@@ -684,6 +684,14 @@ textarea {
   text-align: left !important;
 }
 
+/* A first cell that should read as plain text (e.g. the NOI and description pair on Inspection Records). */
+.ims-page-container table tbody td.ims-weight-normal:first-child,
+.ims-page-container table tbody td.ims-weight-normal:first-child span,
+.ims-page-container table tbody td.ims-weight-normal:first-child strong,
+.ims-page-container table tbody td.ims-weight-normal:first-child div {
+  font-weight: 400 !important;
+}
+
 .ims-page-container table button,
 .ims-page-container table a {
   font-size: var(--ims-text-sm) !important;
