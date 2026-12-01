@@ -595,7 +595,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
             <table style={imsTableStyle}>
               <thead>
                 <tr>
-                  {["NOI Ref", "Supplier", "ITP Points", "Description", "Files", "Status", "Evidence", ""].map((h, i) => (
+                  {["NOI Ref", "Description", "Supplier", "ITP Points", "Files", "Status", "Evidence", ""].map((h, i) => (
                     <th key={i} style={imsTableHeadStyle}>{h}</th>
                   ))}
                 </tr>
@@ -611,8 +611,8 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                   return (
                     <Fragment key={record.id}>
                       <tr>
-                        <td style={{ ...imsTableCellStyle, fontWeight: 800, color: imsColours.brand, minWidth: 250 }}>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                        <td style={{ ...imsTableCellStyle, fontWeight: 800, color: imsColours.brand, width: 1, verticalAlign: "top" }}>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
                             {(expandedNois.has(record.id) ? nois : nois.slice(0, 3)).map(n => <span key={n} style={{ ...recipChip, marginRight: 0, whiteSpace: "nowrap" }}>NOI-{n}</span>)}
                             {nois.length > 3 && (
                               <button
@@ -627,17 +627,17 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                           </div>
                           {nois.length > 1 && <div style={{ fontSize: 11, fontWeight: 600, color: imsColours.muted, marginTop: 3 }}>{nois.length} NOIs</div>}
                         </td>
+                        <td style={{ ...imsTableCellStyle, minWidth: 220, maxWidth: 320, verticalAlign: "top" }}>
+                          <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                            {record.noi_description || "—"}
+                          </span>
+                        </td>
                         <td style={{ ...imsTableCellStyle, fontWeight: 700 }}>{supplierByRecord[record.id] || <span style={{ color: imsColours.muted }}>—</span>}</td>
                         <td style={imsTableCellStyle}>
                           {points.slice(0, 4).map((p, i) => (
                             <span key={i} style={tagStyle(p.intervention_type)}>{sectionLabel(p.section_number)} {p.intervention_type}</span>
                           ))}
                           {points.length > 4 && <span style={{ fontSize: 10, color: imsColours.muted }}>+{points.length - 4} more</span>}
-                        </td>
-                        <td style={{ ...imsTableCellStyle, maxWidth: 240 }}>
-                          <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                            {record.noi_description || "—"}
-                          </span>
                         </td>
                         <td style={{ ...imsTableCellStyle, textAlign: "center" }}>
                           {hasFiles ? record.inspection_record_files.length : "—"}
