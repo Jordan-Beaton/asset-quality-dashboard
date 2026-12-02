@@ -543,11 +543,17 @@ async function getNextDocumentSequence(prefix: string, fallbackRows: DocumentRow
   return used.length ? Math.max(...used) + 1 : 1;
 }
 
+// Why the last link failed, so the page can say more than "could not open".
+let lastSignedUrlError = "";
+
 async function createSignedFileUrl(path: string) {
   if (!path) return "";
 
   const { data, error } = await supabase.storage.from(STORAGE_BUCKET).createSignedUrl(path, 60 * 60 * 24 * 180);
-  if (error || !data?.signedUrl) return "";
+  if (error || !data?.signedUrl) {
+    lastSignedUrlError = error?.message || "no link returned";
+    return "";
+  }
   return data.signedUrl;
 }
 
@@ -1603,7 +1609,7 @@ function DocumentsPageContent() {
     const signedUrl = await createSignedFileUrl(path);
 
     if (!signedUrl) {
-      setMessage("Could not open the controlled copy.");
+      setMessage(`Could not open the controlled copy (${lastSignedUrlError || "unknown reason"}).`);
       return;
     }
 
