@@ -6,8 +6,9 @@ import { PROJECTS, getSettings, londonNow, runWeeklyLookahead, sendLookahead, ty
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// GET: called by the scheduler (see vercel.json) at 11:00 and 12:00 UTC on Wednesdays; it sends the weekly Wadden Sea eight-week
-//      lookahead once, at midday UK time. Add ?dry=1 to see what would happen without sending anything.
+// GET: called by the schedulers on Wednesdays (the Supabase schedule in scripts/sql/project_lookahead_email_schedule.sql, with
+//      Vercel's own cron in vercel.json as a backup). It sends the weekly Wadden Sea eight-week lookahead once, from midday UK time,
+//      and every call is recorded on the card. Add ?dry=1 to see what would happen without sending anything.
 // POST: from the Project Reports page. { action: "save", ... } changes the recipients and the on/off switch (Admin or Manager);
 //      { action: "test" } sends the real email to the signed-in person only.
 
@@ -23,9 +24,13 @@ function fail(error: unknown, fallback: string) {
 export async function GET(request: Request) {
   try {
     const secret = process.env.CRON_SECRET;
-    if (!secret) throw new ItpWorkflowError("The weekly lookahead is not set up on this environment.", 503);
+    const triggerKey = process.env.LOOKAHEAD_TRIGGER_KEY;
+    if (!secret && !triggerKey) throw new ItpWorkflowError("The weekly lookahead is not set up on this environment.", 503);
     const supplied = request.headers.get("authorization") || "";
-    if (!timingSafeEqual(sha256(supplied), sha256(`Bearer ${secret}`))) throw new ItpWorkflowError("Not allowed.", 401);
+    const suppliedKey = request.headers.get("x-lookahead-key") || "";
+    const allowed = (secret ? timingSafeEqual(sha256(supplied), sha256(`Bearer ${secret}`)) : false)
+      || (triggerKey ? timingSafeEqual(sha256(suppliedKey), sha256(triggerKey)) : false);
+    if (!allowed) throw new ItpWorkflowError("Not allowed.", 401);
     const dry = new URL(request.url).searchParams.get("dry") === "1";
     const result = await runWeeklyLookahead(serviceClient(), { dry });
     return NextResponse.json({ dryRun: dry, ...result }, { headers });

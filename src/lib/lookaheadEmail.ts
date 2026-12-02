@@ -18,6 +18,8 @@ export type LookaheadSettings = {
   last_sent_on: string | null;
   last_sent_at: string | null;
   last_status: string | null;
+  last_checked_at?: string | null;
+  last_check_note?: string | null;
   updated_at?: string | null;
   updated_by?: string | null;
 };
@@ -274,6 +276,14 @@ export async function runWeeklyLookahead(service: SupabaseClient, opts: { dry?: 
       const message = error instanceof Error ? error.message : "The email could not be sent.";
       await service.from("project_lookahead_email_settings").update({ last_status: `Failed: ${message}` }).eq("project_key", projectKey);
       results.push({ project: projectKey, outcome: `Failed: ${message}` });
+    }
+  }
+  if (!opts.dry) {
+    // Written down so the card can show that the schedule ran and what it decided. Skipped quietly if the columns are not added yet.
+    for (const item of results) {
+      try {
+        await service.from("project_lookahead_email_settings").update({ last_checked_at: new Date().toISOString(), last_check_note: item.outcome }).eq("project_key", item.project);
+      } catch { /* the note is a convenience */ }
     }
   }
   return { londonDate: now.date, londonHour: now.hour, results };

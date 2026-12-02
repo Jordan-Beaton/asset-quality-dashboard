@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { supabase } from "../lib/supabase";
 
-type Settings = { enabled: boolean; recipients: Array<{ email: string; name?: string }>; last_sent_at: string | null; last_status: string | null; updated_by: string | null };
+type Settings = { enabled: boolean; recipients: Array<{ email: string; name?: string }>; last_sent_at: string | null; last_status: string | null; updated_by: string | null; last_checked_at?: string | null; last_check_note?: string | null };
 
 const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "");
 
@@ -20,7 +20,7 @@ export function LookaheadEmailCard({ projectKey = "wadden-sea" }: { projectKey?:
   const [note, setNote] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
 
   async function load() {
-    const { data, error } = await supabase.from("project_lookahead_email_settings").select("enabled,recipients,last_sent_at,last_status,updated_by").eq("project_key", projectKey).maybeSingle();
+    const { data, error } = await supabase.from("project_lookahead_email_settings").select("*").eq("project_key", projectKey).maybeSingle();
     if (error) { setSetupMissing(true); setLoaded(true); return; }
     const row = (data || { enabled: false, recipients: [], last_sent_at: null, last_status: null, updated_by: null }) as Settings;
     setSettings(row);
@@ -95,7 +95,8 @@ export function LookaheadEmailCard({ projectKey = "wadden-sea" }: { projectKey?:
             <span style={small}>Use this if the Wednesday email did not go out. It sends the real email to everyone listed.</span>
           </div>
           {note ? <p role="status" style={{ ...small, marginTop: 10, color: note.tone === "ok" ? "#005670" : "#F93822", fontWeight: 800 }}>{note.text}</p> : null}
-          {settings?.last_status ? <p style={{ ...small, marginTop: 10 }}>Last scheduled send{settings.last_sent_at ? ` (${when(settings.last_sent_at)})` : ""}: {settings.last_status}</p> : null}
+          {settings?.last_status ? <p style={{ ...small, marginTop: 10 }}>Last send{settings.last_sent_at ? ` (${when(settings.last_sent_at)})` : ""}: {settings.last_status}</p> : null}
+          {settings?.last_checked_at ? <p style={{ ...small, marginTop: 6 }}>Last schedule check ({when(settings.last_checked_at)}): {settings.last_check_note || "ran"}</p> : <p style={{ ...small, marginTop: 6 }}>The schedule has not checked in yet.</p>}
         </>
       )}
     </div>

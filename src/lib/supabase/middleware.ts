@@ -19,6 +19,13 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  // The weekly lookahead email is started by a scheduler (GET), which has no sign-in. That route refuses anything without the
+  // CRON_SECRET bearer token or the LOOKAHEAD_TRIGGER_KEY header. Its POST (save, test, send) still needs a signed-in Admin or
+  // Manager, so only the scheduler's GET is let through here.
+  if (publicPath === "/api/projects/lookahead-email" && request.method === "GET") {
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({
     request,
   });
