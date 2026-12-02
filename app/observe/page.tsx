@@ -9,7 +9,7 @@ import { IMS_EVIDENCE_ACCEPT } from "../../src/lib/fileTypes";
 
 const reporterTypes = ["Employee", "Contractor", "Client", "Visitor", "Quick Fill"];
 const observationTypes = ["Positive Observation", "Unsafe Act", "Unsafe Condition", "Environmental", "Quality / Process", "Other"];
-const categories = ["People", "Equipment", "Environment", "Process", "Housekeeping", "Access / Egress", "Lifting", "Dropped Object", "PTW / Controls", "Other"];
+const categories = ["People", "Equipment", "Environment", "Process", "Housekeeping", "Access / Egress", "Lifting", "Dropped Object", "PTW / Controls", "Welfare", "Other"];
 const riskLevels = ["Low", "Medium", "High", "Immediate attention"];
 
 function today() {

@@ -102,7 +102,7 @@ function SectionCard() {
         </thead>
         <tbody>
           <tr><td style={{ ...imsTableCellStyle, fontWeight: 700 }}>Observation type</td><td style={imsTableCellStyle}>Positive Observation, Unsafe Act, Unsafe Condition, Environmental, Quality / Process, Other</td></tr>
-          <tr><td style={{ ...imsTableCellStyle, fontWeight: 700 }}>Category</td><td style={imsTableCellStyle}>People, Equipment, Environment, Process, Housekeeping, Access / Egress, Lifting, Dropped Object, PTW / Controls, Other</td></tr>
+          <tr><td style={{ ...imsTableCellStyle, fontWeight: 700 }}>Category</td><td style={imsTableCellStyle}>People, Equipment, Environment, Process, Housekeeping, Access / Egress, Lifting, Dropped Object, PTW / Controls, Welfare, Other</td></tr>
           <tr><td style={{ ...imsTableCellStyle, fontWeight: 700 }}>Risk / attention level</td><td style={imsTableCellStyle}>Low, Medium, High, Immediate attention</td></tr>
         </tbody>
       </table>
