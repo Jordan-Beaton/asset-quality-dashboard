@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ItpWorkflowError, resolveActor, serviceClient } from "../../../../src/lib/itpWorkflowServer";
-import { PROJECTS, getSettings, runWeeklyLookahead, sendLookahead, type LookaheadRecipient } from "../../../../src/lib/lookaheadEmail";
+import { PROJECTS, getSettings, londonNow, runWeeklyLookahead, sendLookahead, type LookaheadRecipient } from "../../../../src/lib/lookaheadEmail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -46,6 +46,16 @@ export async function POST(request: Request) {
     if (body.action === "test") {
       const sent = await sendLookahead(service, { projectKey, to: [{ email: actor.email, name: actor.name }], isTest: true });
       return NextResponse.json({ ok: true, message: `Test sent to ${actor.email} with ${sent.records} inspection${sent.records === 1 ? "" : "s"}. Nothing went to the client.` }, { headers });
+    }
+
+    // Sends the real email to the saved recipients right now (Admin or Manager). Used when the scheduled run did not go out.
+    if (body.action === "send") {
+      const settings = await getSettings(service, projectKey);
+      if (!settings || !settings.recipients.length) throw new ItpWorkflowError("There are no saved recipients. Add them and press Save first.", 400);
+      const sent = await sendLookahead(service, { projectKey, to: settings.recipients });
+      const status = `Sent now by ${actor.name || actor.email} to ${sent.sent} recipient${sent.sent === 1 ? "" : "s"} with ${sent.records} inspection${sent.records === 1 ? "" : "s"}.`;
+      await service.from("project_lookahead_email_settings").update({ last_sent_on: londonNow().date, last_sent_at: new Date().toISOString(), last_status: status }).eq("project_key", projectKey);
+      return NextResponse.json({ ok: true, message: status }, { headers });
     }
 
     if (body.action === "save") {

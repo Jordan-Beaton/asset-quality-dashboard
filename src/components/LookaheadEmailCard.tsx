@@ -15,7 +15,8 @@ export function LookaheadEmailCard({ projectKey = "wadden-sea" }: { projectKey?:
   const [settings, setSettings] = useState<Settings | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState<"" | "save" | "test">("");
+  const [busy, setBusy] = useState<"" | "save" | "test" | "send">("");
+  const [confirmSend, setConfirmSend] = useState(false);
   const [note, setNote] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
 
   async function load() {
@@ -32,7 +33,7 @@ export function LookaheadEmailCard({ projectKey = "wadden-sea" }: { projectKey?:
   const recipients = text.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean).map((email) => ({ email }));
   const dirty = settings ? enabled !== settings.enabled || recipients.map((r) => r.email.toLowerCase()).join("|") !== (settings.recipients || []).map((r) => r.email.toLowerCase()).join("|") : false;
 
-  async function post(action: "save" | "test") {
+  async function post(action: "save" | "test" | "send") {
     setBusy(action);
     setNote(null);
     try {
@@ -44,11 +45,12 @@ export function LookaheadEmailCard({ projectKey = "wadden-sea" }: { projectKey?:
       const result = (await response.json().catch(() => ({}))) as { message?: string; error?: string };
       if (!response.ok) throw new Error(result.error || "That did not work.");
       setNote({ tone: "ok", text: result.message || "Done." });
-      if (action === "save") await load();
+      if (action === "save" || action === "send") await load();
     } catch (error) {
       setNote({ tone: "bad", text: error instanceof Error ? error.message : "That did not work." });
     } finally {
       setBusy("");
+      setConfirmSend(false);
     }
   }
 
@@ -79,6 +81,18 @@ export function LookaheadEmailCard({ projectKey = "wadden-sea" }: { projectKey?:
             <button type="button" style={primary} disabled={busy !== "" || !dirty} onClick={() => void post("save")}>{busy === "save" ? "Saving…" : "Save"}</button>
             <button type="button" style={secondary} disabled={busy !== "" || dirty} title={dirty ? "Save your changes first" : undefined} onClick={() => void post("test")}>{busy === "test" ? "Sending…" : "Send a test to me"}</button>
             <span style={small}>A test goes only to you, never to the recipients.</span>
+          </div>
+          <div style={row}>
+            {confirmSend ? (
+              <>
+                <span style={{ ...small, fontWeight: 800, color: "#000000" }}>Send the real email to {recipients.length} recipient{recipients.length === 1 ? "" : "s"} now?</span>
+                <button type="button" style={primary} disabled={busy !== ""} onClick={() => void post("send")}>{busy === "send" ? "Sending…" : "Yes, send now"}</button>
+                <button type="button" style={secondary} disabled={busy !== ""} onClick={() => setConfirmSend(false)}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" style={secondary} disabled={busy !== "" || dirty || !recipients.length} title={dirty ? "Save your changes first" : undefined} onClick={() => setConfirmSend(true)}>Send now to the recipients</button>
+            )}
+            <span style={small}>Use this if the Wednesday email did not go out. It sends the real email to everyone listed.</span>
           </div>
           {note ? <p role="status" style={{ ...small, marginTop: 10, color: note.tone === "ok" ? "#005670" : "#F93822", fontWeight: 800 }}>{note.text}</p> : null}
           {settings?.last_status ? <p style={{ ...small, marginTop: 10 }}>Last scheduled send{settings.last_sent_at ? ` (${when(settings.last_sent_at)})` : ""}: {settings.last_status}</p> : null}
