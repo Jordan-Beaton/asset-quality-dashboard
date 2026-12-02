@@ -237,6 +237,8 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
   const [sending, setSending] = useState(false);
   const [uploadingMore, setUploadingMore] = useState(false);
   const moreFileRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const moreFolderRef = useRef<HTMLInputElement>(null);
 
   const [supplierByRecord, setSupplierByRecord] = useState<Record<string, string>>({});
   const [expandedNois, setExpandedNois] = useState<Set<string>>(new Set());
@@ -431,6 +433,17 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
 
   function fileKey(f: File) { return `${f.name}|${f.size}|${f.lastModified}`; }
 
+  // Files picked from a folder keep their folder path in the name ("Folder - Sub - file.pdf"), so nothing collides and the
+  // structure is still visible. System junk files are skipped.
+  function folderFiles(list: FileList | null): File[] {
+    return Array.from(list || [])
+      .filter(file => !/^(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(file.name) && !file.name.startsWith("~$"))
+      .map(file => {
+        const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || "";
+        return rel && rel !== file.name ? new File([file], rel.split("/").join(" - "), { type: file.type, lastModified: file.lastModified }) : file;
+      });
+  }
+
   function toggleFileNoi(f: File, noi: string) {
     setFileNois(prev => {
       const key = fileKey(f);
@@ -525,9 +538,10 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
 
   async function uploadMoreFiles(e: ChangeEvent<HTMLInputElement>) {
     if (!evidenceRecord || !e.target.files?.length) return;
+    const chosen = e.target === moreFolderRef.current ? folderFiles(e.target.files) : Array.from(e.target.files);
     setUploadingMore(true);
     try {
-      for (const file of Array.from(e.target.files)) {
+      for (const file of chosen) {
         const path = `${projectKey}/inspection-records/${evidenceRecord.id}/${Date.now()}-${file.name}`;
         const { error: upErr } = await supabase.storage.from(STORAGE_BUCKET).upload(path, file, { contentType: uploadContentType(file) });
         if (upErr) throw upErr;
@@ -549,7 +563,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
       loadRecords();
     } catch (err) {
       showMsg(err instanceof Error ? err.message : "Upload failed.", "err");
-    } finally { setUploadingMore(false); if (moreFileRef.current) moreFileRef.current.value = ""; }
+    } finally { setUploadingMore(false); if (moreFileRef.current) moreFileRef.current.value = ""; if (moreFolderRef.current) moreFolderRef.current.value = ""; }
   }
 
   // ── Derived values ────────────────────────────────────────────────────────
@@ -842,6 +856,9 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                 <div style={uploadZone} onClick={() => fileInputRef.current?.click()}>
                   📁 Click to add files (you can add more than once)
                 </div>
+                <button type="button" style={{ ...imsGhostButtonStyle, marginTop: 6, fontSize: 12, padding: "6px 12px", minHeight: 0 }} onClick={() => folderInputRef.current?.click()}>＋ Add a whole folder</button>
+                <input ref={folderInputRef} type="file" multiple style={{ display: "none" }} {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                  onChange={e => { const picked = folderFiles(e.target.files); setAddFiles(prev => [...prev, ...picked.filter(p => !prev.some(x => fileKey(x) === fileKey(p)))]); e.target.value = ""; }} />
                 <input ref={fileInputRef} type="file" multiple style={{ display: "none" }}
                   onChange={e => { const picked = e.target.files ? Array.from(e.target.files) : []; setAddFiles(prev => [...prev, ...picked.filter(p => !prev.some(x => fileKey(x) === fileKey(p)))]); e.target.value = ""; }} />
                 {addFiles.length > 0 && (
@@ -948,6 +965,8 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                 {uploadingMore ? "Uploading…" : "＋ Upload additional files to this record"}
               </div>
               <input ref={moreFileRef} type="file" multiple style={{ display: "none" }} onChange={uploadMoreFiles} />
+              <button type="button" style={{ ...imsGhostButtonStyle, marginTop: 6, fontSize: 12, padding: "6px 12px", minHeight: 0 }} disabled={uploadingMore} onClick={() => moreFolderRef.current?.click()}>＋ Add a whole folder</button>
+              <input ref={moreFolderRef} type="file" multiple style={{ display: "none" }} {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} onChange={uploadMoreFiles} />
 
               {evidenceRecord.notes && (
                 <>
