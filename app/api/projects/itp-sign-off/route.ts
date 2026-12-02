@@ -5,6 +5,8 @@ import { Resend } from "resend";
 import { createClient as createServerClient } from "../../../../src/lib/supabase/server";
 import { createItpSignOffCertificate } from "../../../../src/lib/itpSignOffCertificate";
 import { writeNotification } from "../../../../src/lib/notifications";
+import { getProject } from "../../../../src/lib/projectRegistry";
+import { warmProjectNames } from "../../../../src/lib/projectNamesServer";
 
 const STORAGE_BUCKET = "project-documents";
 
@@ -18,10 +20,12 @@ function clean(value: unknown) { return String(value || "").trim(); }
 function escapeHtml(value: string) { return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;"); }
 function codeHash(token: string, code: string) { return createHash("sha256").update(`${token}:${code}`).digest("hex"); }
 function uniqueEmails(values: unknown[]) { return Array.from(new Set(values.map(clean).filter((value) => value.includes("@")))); }
+// The project's real name ("MOG 2"), from the shared project list. warmProjectNames loads it at the start of each request.
 function projectDisplayName(key: string) {
-  if (key === "wadden-sea") return "Wadden Sea";
-  if (key === "baltic-power") return "Baltic Power";
-  return key.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return getProject(key).label;
+}
+async function loadProjectNames() {
+  try { await warmProjectNames(serviceClient()); } catch { /* the name then falls back to the key */ }
 }
 
 function emailClient() {
@@ -42,6 +46,7 @@ async function validToken(token: string) {
 
 export async function POST(request: Request) {
   try {
+    await loadProjectNames();
     const auth = await createServerClient();
     const { data: authData } = await auth.auth.getUser();
     if (!authData.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
@@ -80,12 +85,14 @@ export async function GET(request: Request) {
     const token = clean(new URL(request.url).searchParams.get("token"));
     const { signoff, problem } = await validToken(token);
     if (problem || !signoff) return NextResponse.json({ error: problem }, { status: 400 });
-    return NextResponse.json({ request: signoff });
+    await loadProjectNames();
+    return NextResponse.json({ request: { ...signoff, project_name: projectDisplayName(clean(signoff.project_key)) } });
   } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to load sign-off." }, { status: 500 }); }
 }
 
 export async function PUT(request: Request) {
   try {
+    await loadProjectNames();
     const { token: rawToken } = await request.json() as { token?: string };
     const token = clean(rawToken);
     const { supabase, signoff, problem } = await validToken(token);
@@ -110,6 +117,7 @@ export async function PUT(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    await loadProjectNames();
     const body = await request.json() as { token?: string; verificationCode?: string; decision?: string; name?: string; note?: string };
     const token = clean(body.token);
     const code = clean(body.verificationCode);

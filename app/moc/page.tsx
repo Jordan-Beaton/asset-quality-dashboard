@@ -1079,6 +1079,15 @@ function MOCPageContent() {
   const reportProjectKey = projectSeries.some((item) => item.project_key === reportProjectChoice) ? reportProjectChoice : projectSeries[0]?.project_key || "";
   const setReportProjectKey = setReportProjectChoice;
   const starterParts = starterSeries?.project_key ? starterSeries.parts || [] : [];
+  // Arriving from a project's MOC tab (?project=...) starts a new MOC in that project, not the first project in the list.
+  const projectDefaultApplied = useRef(false);
+  useEffect(() => {
+    if (projectDefaultApplied.current) return;
+    const match = projectSeries.find((item) => item.project_key && item.project_key === projectFilter);
+    if (!match) return;
+    projectDefaultApplied.current = true;
+    setStarterForm((prev) => ({ ...prev, series_key: match.series_key, applies_to: [] }));
+  }, [projectSeries, projectFilter]);
   const detailParts = useMemo(
     () => mocSeries.find((item) => item.project_key && item.project_key === detailReport.project_key)?.parts || [],
     [mocSeries, detailReport.project_key]
@@ -1150,26 +1159,30 @@ function MOCPageContent() {
     [signoffRequests]
   );
 
+  const scopedReports = useMemo(
+    () => reports.filter((report) => projectFilter === "All" || (projectFilter === "company" ? !report.project_key : report.project_key === projectFilter)),
+    [reports, projectFilter]
+  );
   const openCount = useMemo(
-    () => reports.filter((report) => report.status !== "Closed").length,
-    [reports]
+    () => scopedReports.filter((report) => report.status !== "Closed").length,
+    [scopedReports]
   );
   const temporaryCount = useMemo(
-    () => reports.filter((report) => report.change_type === "Temporary").length,
-    [reports]
+    () => scopedReports.filter((report) => report.change_type === "Temporary").length,
+    [scopedReports]
   );
   const approvedCount = useMemo(
-    () => reports.filter((report) => report.status === "Approved").length,
-    [reports]
+    () => scopedReports.filter((report) => report.status === "Approved").length,
+    [scopedReports]
   );
   const inReviewCount = useMemo(
-    () => reports.filter((report) => report.status === "In Review").length,
-    [reports]
+    () => scopedReports.filter((report) => report.status === "In Review").length,
+    [scopedReports]
   );
-  const expirySoonCount = useMemo(() => reports.filter((report) => isNearingTemporaryExpiry(report)).length, [reports]);
+  const expirySoonCount = useMemo(() => scopedReports.filter((report) => isNearingTemporaryExpiry(report)).length, [scopedReports]);
   const recentCount = useMemo(() => {
-    return reports.filter((report) => isRecentMoc(report)).length;
-  }, [reports]);
+    return scopedReports.filter((report) => isRecentMoc(report)).length;
+  }, [scopedReports]);
   const nextWorkflowStatus = getNextWorkflowStatus(detailReport.status);
   const canEditCoreFields = canEditMoc && (detailReport.status === "Draft" || detailReport.status === "In Review");
   const canEditImplementationFields =
@@ -4225,7 +4238,7 @@ function MOCPageContent() {
             </button>
             <button type="button" style={quickActionCardStyle} onClick={() => applyMocDashboardFilter({ view: "Draft Ageing" })}>
               <span style={quickActionLabelStyle}>Draft Ageing</span>
-              <strong style={quickActionValueStyle}>{reports.filter((report) => isDraftAged(report)).length}</strong>
+              <strong style={quickActionValueStyle}>{scopedReports.filter((report) => isDraftAged(report)).length}</strong>
             </button>
           </div>
         </SectionCard>
@@ -4262,7 +4275,7 @@ function MOCPageContent() {
                           onClick={() =>
                             setStarterForm((prev) => ({
                               ...prev,
-                              series_key: option.key === "project" ? projectSeries[0]?.series_key || prev.series_key : "ens",
+                              series_key: option.key === "project" ? projectSeries.find((item) => item.project_key === projectFilter)?.series_key || projectSeries[0]?.series_key || prev.series_key : "ens",
                               applies_to: [],
                             }))
                           }

@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 import { useSearchParams } from "next/navigation";
 
 type Item = { taskNumber?: string; activityDescription?: string };
-type RequestDetails = { document_name: string; phase_number: string; phase_title: string; phase_items: Item[]; recipient_email: string };
+type RequestDetails = { project_name?: string; document_name: string; phase_number: string; phase_title: string; phase_items: Item[]; recipient_email: string };
 
 function ActionContent() {
   const token = useSearchParams().get("token") || "";
@@ -39,7 +39,7 @@ function ActionContent() {
   }
 
   return <main style={page}><section style={card}>
-    <header style={header}><Image src="/enshore-primary-logo-colour.svg" alt="Enshore" width={170} height={84} style={{ width: 170, height: "auto" }} /><div><div style={kicker}>Baltic Power</div><h1 style={title}>ITP Phase Sign-Off</h1><p style={subtitle}>Documented approval evidence — no drawn signature is required.</p></div></header>
+    <header style={header}><Image src="/enshore-primary-logo-colour.svg" alt="Enshore" width={170} height={84} style={{ width: 170, height: "auto" }} /><div><div style={kicker}>{details?.project_name || "Enshore Subsea"}</div><h1 style={title}>ITP Phase Sign-Off</h1><p style={subtitle}>Documented approval evidence — no drawn signature is required.</p></div></header>
     <div style={status}><strong>Status:</strong> {message}</div>
     {details ? <>
       <section style={summary}><div><span style={label}>ITP</span><strong>{details.document_name}</strong></div><div><span style={label}>Phase</span><strong>{details.phase_number}: {details.phase_title}</strong></div><div><span style={label}>Recipient email</span><strong>{details.recipient_email}</strong></div><div><span style={label}>Items included</span><strong>{details.phase_items.length}</strong></div></section>
