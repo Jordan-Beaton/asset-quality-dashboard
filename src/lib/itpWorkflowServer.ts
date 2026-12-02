@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { warmProjectNames } from "./projectNamesServer";
 import { Resend } from "resend";
 import { createClient as createServerSupabaseClient } from "./supabase/server";
 import { writeNotifications } from "./notifications";
@@ -151,6 +152,7 @@ async function findPeople(service: SupabaseClient, emails: unknown): Promise<Itp
 
 export async function loadRevision(service: SupabaseClient, revisionId: unknown): Promise<RevisionRecord> {
   const id = uuidOrThrow(revisionId, "ITP revision");
+  await warmProjectNames(service); // emails then name the project as it was typed ("MOG 2"), not as worked out from its key
   const { data, error } = await service
     .from("project_itp_revisions")
     .select("*, project_itps!inner(id,project_key,document_number,title,supplier,scope)")

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FALLBACK_PROJECTS, type RegistryProject } from "./projectList";
+import { setRegisteredProjects } from "./projectRegistry";
 
 let cache: RegistryProject[] | null = null;
 let inflight: Promise<RegistryProject[]> | null = null;
@@ -26,6 +27,7 @@ export async function refreshProjectRegistry() {
   const projects = await inflight;
   inflight = null;
   cache = projects;
+  setRegisteredProjects(projects);
   listeners.forEach((listener) => listener(projects));
   return projects;
 }

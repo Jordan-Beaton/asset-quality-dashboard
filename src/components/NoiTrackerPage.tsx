@@ -12,6 +12,7 @@ import { QualityPageHero } from "./QualityPageHero";
 import { ProjectWorkspaceNav } from "./ProjectWorkspaceNav";
 import { supabase } from "../lib/supabase";
 import { getProject } from "../lib/projectRegistry";
+import { useProjectRegistry } from "../lib/useProjectRegistry";
 import { addColumnChoicePrefix, candidatesForColumn, reviewCandidatesForColumn, sameColumnLabel, type GridResult, type ReviewCandidate } from "../lib/noiColumnGrid";
 import { postScan } from "../lib/noiScanClient";
 import { useUrlState } from "../lib/useUrlState";
@@ -66,6 +67,7 @@ function validIntervention(value: string) {
 }
 
 export function NoiTrackerPage({ projectKey }: { projectKey: string }) {
+  useProjectRegistry();
   const config = getProject(projectKey);
   const [itps, setItps] = useState<Itp[]>([]);
   const [points, setPoints] = useState<NoiPoint[]>([]);

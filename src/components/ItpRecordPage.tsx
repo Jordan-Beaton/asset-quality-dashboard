@@ -11,6 +11,7 @@ import { ProjectWorkspaceNav } from "./ProjectWorkspaceNav";
 import { QualityPageHero } from "./QualityPageHero";
 import { supabase } from "../lib/supabase";
 import { getProject } from "../lib/projectRegistry";
+import { useProjectRegistry } from "../lib/useProjectRegistry";
 import { downloadCommentsExcel, downloadCommentsWord } from "../lib/itpCommentExport";
 import {
   COMMENT_ROUND_DAYS,
@@ -100,6 +101,7 @@ function Option({ name, value, title, text, checked, onChange }: { name: string;
 }
 
 export function ItpRecordPage({ projectKey, itpId }: { projectKey: string; itpId: string }) {
+  useProjectRegistry();
   const config = getProject(projectKey);
   const router = useRouter();
   const permissions = useImsPermissions();
@@ -118,6 +120,7 @@ export function ItpRecordPage({ projectKey, itpId }: { projectKey: string; itpId
   const [showEarlier, setShowEarlier] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [knownScopes, setKnownScopes] = useState<string[]>([]);
   const [editDraft, setEditDraft] = useState({ documentNumber: "", title: "", supplier: "", scope: "", packageName: "", discipline: "", revision: "", revisionDate: "" });
   const [assign, setAssign] = useState<{ reviewer: string; approver: string; notify: ItpPerson[]; reason: string }>({ reviewer: "", approver: "", notify: [], reason: "" });
   const [assignError, setAssignError] = useState("");
@@ -157,6 +160,13 @@ export function ItpRecordPage({ projectKey, itpId }: { projectKey: string; itpId
   }, [itpId, projectKey]);
 
   useEffect(() => { void load(); }, [load]);
+  // A project without a fixed scope list takes the scope as typed text; scopes already used in the project are offered.
+  useEffect(() => {
+    if (config.scopeOptions.length) return;
+    void supabase.from("project_itps").select("scope").eq("project_key", projectKey).not("scope", "is", null).then(({ data }) => {
+      setKnownScopes([...new Set((data || []).map((row) => String(row.scope || "").trim()).filter(Boolean))].sort());
+    });
+  }, [config.scopeOptions.length, projectKey]);
 
   const revision = itp ? currentRevision(itp) : undefined;
   const state = revision?.workflow_state;
@@ -830,7 +840,7 @@ export function ItpRecordPage({ projectKey, itpId }: { projectKey: string; itpId
               {([["documentNumber", "Document number *"], ["revision", "Revision *"], ["title", "ITP title *"], ["supplier", "Supplier"], ["packageName", "Package"], ["discipline", "Discipline"]] as const).map(([key, label]) => (
                 <label key={key} className="itp-field" style={{ gridColumn: key === "title" ? "1 / -1" : undefined }}><span>{label}</span><input style={inputStyle} value={editDraft[key]} onChange={(event) => setEditDraft({ ...editDraft, [key]: event.target.value })} /></label>
               ))}
-              <label className="itp-field"><span>Scope</span><select style={inputStyle} value={editDraft.scope} onChange={(event) => setEditDraft({ ...editDraft, scope: event.target.value })}><option value="">Select</option>{config.scopeOptions.map((option) => <option key={option}>{option}</option>)}</select></label>
+              {config.scopeOptions.length === 0 ? <label className="itp-field"><span>Scope</span><input style={inputStyle} list="itp-record-scope-suggestions" value={editDraft.scope} onChange={(event) => setEditDraft({ ...editDraft, scope: event.target.value })} placeholder="Type a scope" autoComplete="off" /><datalist id="itp-record-scope-suggestions">{knownScopes.map((value) => <option key={value} value={value} />)}</datalist></label> : <label className="itp-field"><span>Scope</span><select style={inputStyle} value={editDraft.scope} onChange={(event) => setEditDraft({ ...editDraft, scope: event.target.value })}><option value="">Select</option>{config.scopeOptions.map((option) => <option key={option}>{option}</option>)}</select></label>}
               <label className="itp-field"><span>Revision date</span><input style={inputStyle} type="date" value={editDraft.revisionDate} onChange={(event) => setEditDraft({ ...editDraft, revisionDate: event.target.value })} /></label>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, borderTop: "1px solid var(--enshore-border)", paddingTop: 17 }}><button type="button" style={ghostButton} disabled={busy} onClick={() => setEditOpen(false)}>Cancel</button><button type="button" style={primaryButton} disabled={busy} onClick={() => void saveEdit()}>{busy ? "Saving..." : "Save changes"}</button></div>

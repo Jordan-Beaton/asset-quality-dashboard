@@ -10,6 +10,7 @@ import { QualityPageHero } from "./QualityPageHero";
 import { ProjectWorkspaceNav } from "./ProjectWorkspaceNav";
 import { supabase } from "../lib/supabase";
 import { getProject } from "../lib/projectRegistry";
+import { useProjectRegistry } from "../lib/useProjectRegistry";
 import { saveBlobAsFile } from "../lib/fileOpen";
 
 type Itp = { id: string; document_number: string; title: string; supplier: string | null; scope: string | null };
@@ -60,6 +61,7 @@ async function imageData(url: string) {
 }
 
 export function NoiCreatorPage({ projectKey }: { projectKey: string }) {
+  useProjectRegistry();
   const config = getProject(projectKey);
   const filePrefix = config.label.replace(/\s+/g, "-");
 

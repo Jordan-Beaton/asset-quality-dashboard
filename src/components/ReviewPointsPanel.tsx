@@ -7,6 +7,7 @@ import { supabase } from "../lib/supabase";
 import { useImsPermissions } from "./ImsPermissions";
 import { useUrlState } from "../lib/useUrlState";
 import { getProject } from "../lib/projectRegistry";
+import { useProjectRegistry } from "../lib/useProjectRegistry";
 import { findReviewPoints, type ReviewScanResult } from "../lib/noiScanClient";
 import { daysUntil, formatDay, formatDayTime, isPastTarget, todayIso, type ReviewEvent, type ReviewPoint } from "../lib/reviewPoints";
 import {
@@ -133,7 +134,9 @@ export function ReviewPointsPanel({ projectKey }: { projectKey?: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const itpById = useMemo(() => new Map(itps.map((itp) => [itp.id, itp])), [itps]);
-  const projectLabel = useCallback((key: string) => getProject(key).label, []);
+  const { projects: registryProjects } = useProjectRegistry();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const projectLabel = useCallback((key: string) => getProject(key).label, [registryProjects]);
 
   const baseFiltered = useMemo(() => {
     const needle = query.trim().toLowerCase();

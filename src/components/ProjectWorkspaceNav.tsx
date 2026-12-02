@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { imsActiveTabButtonStyle, imsTabButtonStyle, imsTabListStyle } from "./imsTheme";
 import { getProject } from "../lib/projectRegistry";
+import { useProjectRegistry } from "../lib/useProjectRegistry";
 
 export type ProjectTab = "dashboard" | "itp" | "noi" | "noi-creator" | "review-points" | "inspection-records" | "reports" | "itp-sign-off" | "moc";
 
@@ -27,6 +28,7 @@ function tabHref(projectKey: string, tab: ProjectTab): string {
 }
 
 export function ProjectWorkspaceNav({ projectKey, active }: { projectKey: string; active: ProjectTab }) {
+  useProjectRegistry();
   const config = getProject(projectKey);
   return (
     <nav className="ims-tabs" style={nav} aria-label={`${config.label} workspace`} role="tablist">

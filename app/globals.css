@@ -2038,3 +2038,56 @@ textarea {
   background: #FFFFFF;
   color: var(--enshore-brand);
 }
+
+/* Project Management: project workspaces as a compact list with a separate Overall Inspections panel. */
+.ims-ws-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.ims-ws-head,
+.ims-ws-row {
+  display: grid;
+  grid-template-columns: 64px minmax(150px, 1.1fr) minmax(0, 2.4fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.ims-ws-row:hover,
+.ims-ws-row:focus-visible,
+.ims-ws-cross:hover,
+.ims-ws-cross:focus-visible {
+  background: #ECECE7;
+}
+
+.ims-ws-row:hover > span:last-child,
+.ims-ws-cross:hover > span:last-child {
+  text-decoration: underline;
+}
+
+.ims-ws-cross:hover {
+  background: #FFFFFF;
+}
+
+@media (max-width: 860px) {
+  .ims-ws-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .ims-ws-head {
+    display: none;
+  }
+
+  .ims-ws-row {
+    grid-template-columns: 54px minmax(0, 1fr) auto;
+  }
+
+  .ims-ws-row .ims-ws-what {
+    grid-column: 2 / 4;
+    grid-row: 2;
+  }
+}

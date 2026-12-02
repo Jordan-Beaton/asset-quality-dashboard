@@ -11,6 +11,7 @@ import { ProjectWorkspaceNav } from "./ProjectWorkspaceNav";
 import { DueCell, GateChips, NotifyPicker, PersonSelect, WaitingOn, callWorkflow, type PersonOption } from "./ItpWorkflowParts";
 import { supabase } from "../lib/supabase";
 import { getProject } from "../lib/projectRegistry";
+import { useProjectRegistry } from "../lib/useProjectRegistry";
 import { useUrlFlag, useUrlState } from "../lib/useUrlState";
 import {
   STATE_HINT,
@@ -241,6 +242,7 @@ function attentionOrder(a: { revision: Revision | undefined; row: Itp }, b: { re
 }
 
 export function ItpTrackerPage({ projectKey }: { projectKey: string }) {
+  useProjectRegistry();
   const config = getProject(projectKey);
   const [rows, setRows] = useState<Itp[]>([]);
   const [loading, setLoading] = useState(true);
@@ -610,7 +612,9 @@ export function ItpTrackerPage({ projectKey }: { projectKey: string }) {
             <FieldInput label="Revision *" value={draft.revision} set={(value) => setDraft({ ...draft, revision: value })} />
             <FieldInput label="ITP title *" value={draft.title} set={(value) => setDraft({ ...draft, title: value })} wide />
             <FieldInput label="Supplier" value={draft.supplier} set={(value) => setDraft({ ...draft, supplier: value })} />
-            <SelectField label="Scope" value={draft.scope} options={["", ...config.scopeOptions]} set={(value) => setDraft({ ...draft, scope: value })} />
+            {config.scopeOptions.length
+              ? <SelectField label="Scope" value={draft.scope} options={["", ...config.scopeOptions]} set={(value) => setDraft({ ...draft, scope: value })} />
+              : <label style={field}><span>Scope</span><input style={input} list="itp-scope-suggestions" value={draft.scope} onChange={(event) => setDraft({ ...draft, scope: event.target.value })} placeholder="Type a scope" autoComplete="off" /><datalist id="itp-scope-suggestions">{scopes.map((value) => <option key={value} value={value} />)}</datalist></label>}
             <FieldInput label="Revision date" type="date" value={draft.revisionDate} set={(value) => setDraft({ ...draft, revisionDate: value })} />
           </div>
           <div className="itp-callout info" style={{ display: "grid", gap: 12 }}>

@@ -103,3 +103,61 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to add the project." }, { status: 500 });
   }
 }
+
+// Tables that hold a project's working records. A project can only be removed while all of these are empty for it.
+const PROJECT_DATA_TABLES = [
+  "project_itps",
+  "project_noi_points",
+  "project_manual_inspections",
+  "inspection_records",
+  "project_itp_sign_off_requests",
+  "project_review_points",
+  "project_open_points",
+];
+const PERMANENT_PROJECT_KEYS = new Set(FALLBACK_PROJECTS.map((project) => project.key));
+
+// DELETE (admins only): removes a project that was added by mistake or for a trial. It refuses while the project has any
+// ITPs, NOIs, inspections, sign-offs, review points or MOCs, so real work can never be lost this way.
+export async function DELETE(request: Request) {
+  try {
+    const access = await requireAdmin();
+    if (access.error) return NextResponse.json({ error: access.error }, { status: access.status });
+
+    const body = (await request.json()) as { key?: string };
+    const key = String(body.key ?? "").trim();
+    if (!key) return NextResponse.json({ error: "Choose the project to remove." }, { status: 400 });
+    if (PERMANENT_PROJECT_KEYS.has(key)) return NextResponse.json({ error: "That project cannot be removed." }, { status: 400 });
+
+    const service = getServiceClient();
+    const project = await service.from("ims_reference_projects").select("id,name").eq("project_key", key).eq("type", "Project").maybeSingle();
+    if (project.error || !project.data) return NextResponse.json({ error: "That project was not found." }, { status: 404 });
+
+    for (const table of PROJECT_DATA_TABLES) {
+      const used = await service.from(table).select("id", { count: "exact", head: true }).eq("project_key", key);
+      if (used.error) return NextResponse.json({ error: `Could not check ${table} before removing the project, so nothing was removed.` }, { status: 500 });
+      if ((used.count || 0) > 0) return NextResponse.json({ error: `${project.data.name} already has records (${table.replace(/^project_/, "").replace(/_/g, " ")}), so it cannot be removed.` }, { status: 409 });
+    }
+    const series = await service.from("moc_series").select("last_number").eq("project_key", key).maybeSingle();
+    if (Number(series.data?.last_number || 0) > 0) return NextResponse.json({ error: `${project.data.name} already has MOCs, so it cannot be removed.` }, { status: 409 });
+
+    const seriesDelete = await service.from("moc_series").delete().eq("project_key", key);
+    if (seriesDelete.error) return NextResponse.json({ error: seriesDelete.error.message }, { status: 400 });
+    const projectDelete = await service.from("ims_reference_projects").delete().eq("id", project.data.id);
+    if (projectDelete.error) return NextResponse.json({ error: projectDelete.error.message }, { status: 400 });
+
+    try {
+      await service.from("ims_audit_log").insert({
+        actor_email: access.email,
+        action_type: "Remove Project",
+        target_type: "Project",
+        target_reference: project.data.name,
+        summary: `Removed the empty project ${project.data.name}.`,
+      });
+    } catch {
+      /* the audit log is best effort */
+    }
+    return NextResponse.json({ ok: true, name: project.data.name });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to remove the project." }, { status: 500 });
+  }
+}

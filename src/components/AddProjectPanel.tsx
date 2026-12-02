@@ -18,6 +18,11 @@ export function AddProjectPanel({ onAdded }: { onAdded?: (name: string) => void 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [removeKey, setRemoveKey] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeMessage, setRemoveMessage] = useState("");
+  const removable = projects.filter((project) => project.key !== "wadden-sea" && project.key !== "baltic-power");
 
   const cleanPrefix = prefix.trim().toUpperCase();
   const problem = useMemo(() => {
@@ -60,6 +65,29 @@ export function AddProjectPanel({ onAdded }: { onAdded?: (name: string) => void 
       setError(failure instanceof Error ? failure.message : "Could not add the project.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!removeKey || removing) return;
+    setRemoving(true);
+    setRemoveMessage("");
+    try {
+      const response = await fetch("/api/project-registry", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: removeKey }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || "Could not remove the project.");
+      await refreshProjectRegistry();
+      setRemoveMessage(`${payload.name} removed.`);
+      setRemoveKey("");
+    } catch (failure) {
+      setRemoveMessage(failure instanceof Error ? failure.message : "Could not remove the project.");
+    } finally {
+      setRemoving(false);
+      setConfirmRemove(false);
     }
   }
 
@@ -123,6 +151,27 @@ export function AddProjectPanel({ onAdded }: { onAdded?: (name: string) => void 
           {saving ? "Adding..." : "Add project"}
         </ImsButton>
       </div>
+      {removable.length ? (
+        <div style={removeBox}>
+          <span style={label}>Added a project by mistake?</span>
+          <span style={help}>A project can be removed only while it has no ITPs, NOIs, inspections, sign-offs, review points or MOCs.</span>
+          <div style={removeRow}>
+            <select value={removeKey} onChange={(event) => { setRemoveKey(event.target.value); setConfirmRemove(false); setRemoveMessage(""); }} aria-label="Project to remove">
+              <option value="">Choose a project</option>
+              {removable.map((project) => <option key={project.key} value={project.key}>{project.name}</option>)}
+            </select>
+            {confirmRemove ? (
+              <>
+                <ImsButton onClick={() => void remove()} disabled={removing}>{removing ? "Removing..." : "Yes, remove it"}</ImsButton>
+                <button type="button" onClick={() => setConfirmRemove(false)} disabled={removing} style={cancelLink}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" onClick={() => setConfirmRemove(true)} disabled={!removeKey} style={cancelLink}>Remove project</button>
+            )}
+          </div>
+          {removeMessage ? <div role="status" style={help}>{removeMessage}</div> : null}
+        </div>
+      ) : null}
     </ImsPanel>
   );
 }
@@ -138,3 +187,6 @@ const chipInput: CSSProperties = { border: 0, outline: 0, background: "transpare
 const preview: CSSProperties = { background: "#F4F8F8", border: "1px dashed #D0D0CE", borderRadius: 10, padding: "10px 12px", color: "#53565A", fontWeight: 600 };
 const errorText: CSSProperties = { fontSize: 13, fontWeight: 700, color: "#F93822" };
 const success: CSSProperties = { background: "#EEF7F8", border: "1px solid #63B1BC", borderRadius: 10, padding: "10px 12px", fontWeight: 600 };
+const removeBox: CSSProperties = { display: "grid", gap: 8, borderTop: "1px solid #D0D0CE", paddingTop: 14, marginTop: 4 };
+const removeRow: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" };
+const cancelLink: CSSProperties = { border: "1px solid #D0D0CE", background: "#ffffff", color: "#53565A", borderRadius: 10, padding: "8px 14px", fontWeight: 800, cursor: "pointer" };

@@ -280,7 +280,7 @@ function PhaseTable({ phase, selectedTaskIndexes, onToggleTask, onSelectAll, onC
 const page: CSSProperties = { display: "grid", gap: 18, width: "100%", maxWidth: "100%", minWidth: 0 };
 const metrics: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: 16, minWidth: 0 };
 const containedPanel: CSSProperties = { width: "100%", maxWidth: "100%", minWidth: 0, overflow: "hidden", boxSizing: "border-box" };
-const formGrid: CSSProperties = { display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 12 };
+const formGrid: CSSProperties = { display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 12, alignItems: "start" };
 const sourceToggleRow: CSSProperties = { display: "flex", gap: 8, marginBottom: 14 };
 const sourceToggleButton: CSSProperties = { minHeight: 40, border: "1px solid #D0D0CE", borderRadius: 10, padding: "8px 14px", background: "#fff", color: "#53565A", fontWeight: 800, cursor: "pointer" };
 const sourceToggleActive: CSSProperties = { ...sourceToggleButton, background: "#005670", color: "#fff", borderColor: "#005670" };

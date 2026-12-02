@@ -151,20 +151,25 @@ function SectionWorkspace() {
       <Heading group="Getting Started" title="Projects & the Dashboard" />
       <h3 style={h3Style}>The project list</h3>
       <p style={pStyle}>
-        Go to <strong>Project Management</strong>. Under <strong>Project workspaces</strong> there is one card for each project, marked <strong>Active</strong> with its short code. Click a card, or <strong>Open project workspace →</strong>, to enter it. The last card, <strong>Overall Inspections</strong>, is the cross-project 8-week lookahead rather than a project.
+        Go to <strong>Project Management</strong>. Under <strong>Project workspaces</strong> there is one row for each project, showing its short code, name and what it covers. Click anywhere on a row, or <strong>Open →</strong>, to enter it. <strong>Overall Inspections</strong> sits in its own panel beside the list, because it is the cross-project 8-week lookahead rather than a project.
       </p>
       <div style={mockPanel}>
         <div style={mockLabel}>Project workspaces</div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {[["Baltic Power", "BLP", "Active"], ["Wadden Sea Project", "WSP", "Active"], ["Overall Inspections", "OVI", "All projects"]].map(([name, code, badgeText]) => (
-            <div key={name} style={{ flex: "1 1 170px", background: "#fff", border: `1px solid ${imsColours.border}`, borderRadius: 10, padding: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                <span style={chip.approved}>{badgeText}</span><span style={{ fontSize: 10, fontWeight: 800, color: imsColours.muted }}>{code}</span>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "stretch" }}>
+          <div style={{ flex: "2 1 260px", background: "#fff", border: `1px solid ${imsColours.border}`, borderRadius: 10, overflow: "hidden" }}>
+            {[["BLP", "Baltic Power"], ["CEL", "Celtic Interconnector"], ["WSP", "Wadden Sea Project"]].map(([code, name]) => (
+              <div key={code} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 12px", borderTop: `1px solid ${imsColours.border}` }}>
+                <span style={{ fontSize: 10, fontWeight: 800, color: imsColours.muted, width: 32 }}>{code}</span>
+                <span style={{ fontWeight: 800, color: imsColours.ink, flex: 1 }}>{name}</span>
+                <span style={{ fontSize: 11, color: imsColours.brand, fontWeight: 700 }}>Open →</span>
               </div>
-              <div style={{ fontWeight: 800, color: imsColours.ink }}>{name}</div>
-              <div style={{ fontSize: 11, color: imsColours.brand, marginTop: 6, fontWeight: 700 }}>Open project workspace →</div>
-            </div>
-          ))}
+            ))}
+          </div>
+          <div style={{ flex: "1 1 150px", background: "#ECECE7", border: `1px dashed ${imsColours.brand}`, borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 10, fontWeight: 800, color: imsColours.brand, textTransform: "uppercase", letterSpacing: ".08em" }}>All projects</div>
+            <div style={{ fontWeight: 800, color: imsColours.ink, marginTop: 4 }}>Overall Inspections</div>
+            <div style={{ fontSize: 11, color: imsColours.brand, marginTop: 6, fontWeight: 700 }}>Open Overall Inspections →</div>
+          </div>
         </div>
       </div>
       <h3 style={h3Style}>Adding a new project (admins only)</h3>
