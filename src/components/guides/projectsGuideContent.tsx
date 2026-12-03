@@ -250,6 +250,7 @@ function SectionUpload() {
     <>
       <Heading group="ITP Tracker" title="Uploading an ITP or Revision" />
       <p style={pStyle}>The same button is used for a brand-new ITP and for a new revision of one that is already there.</p>
+      <p style={pStyle}>Next to it, <strong>Download points (Excel)</strong> gives an Excel extract of every witness, hold, review and approval point on the project&apos;s current ITPs: one row per point with its ITP, section, activity, status and dates, plus a summary sheet of counts by type.</p>
       <div style={stepList}>
         <Step n={1}>On the ITP Tracker click <strong>+ Upload ITP / revision</strong>.</Step>
         <Step n={2}>Choose the file. The tracker accepts <strong>Excel, PDF or Word</strong> and keeps the original. It reads the document number, title, revision, supplier and date from the file where it can.</Step>

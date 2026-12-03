@@ -28,6 +28,7 @@ import {
 } from "../lib/itpWorkflow";
 import { openFileUrl } from "../lib/fileOpen";
 import { uploadContentType } from "../lib/fileTypes";
+import { exportItpPointsExcel } from "../lib/itpPointsExport";
 
 const STORAGE_BUCKET = "project-documents";
 
@@ -261,6 +262,7 @@ export function ItpTrackerPage({ projectKey }: { projectKey: string }) {
   const [busy, setBusy] = useState(false);
   const [peopleOptions, setPeopleOptions] = useState<PersonOption[]>([]);
   const [myEmail, setMyEmail] = useState("");
+  const [exportingPoints, setExportingPoints] = useState(false);
 
   const load = useCallback(async (keepMessage = false) => {
     setLoading(true);
@@ -292,6 +294,21 @@ export function ItpTrackerPage({ projectKey }: { projectKey: string }) {
   }, [projectKey]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Excel extract of every witness, hold, review and approval point on the project's current ITPs.
+  async function downloadPointsExcel() {
+    setExportingPoints(true);
+    try {
+      const result = await exportItpPointsExcel(projectKey, config.label, rows);
+      setMessage(result.count
+        ? `Excel extract downloaded: ${result.count} point${result.count === 1 ? "" : "s"} across ${result.itps} ITP${result.itps === 1 ? "" : "s"} (witness, hold, review and approval).`
+        : "There are no inspection points recorded on the current ITPs yet, so there is nothing to extract.");
+    } catch (error) {
+      setMessage(error instanceof Error ? `The Excel extract failed: ${error.message}` : "The Excel extract failed.");
+    } finally {
+      setExportingPoints(false);
+    }
+  }
 
   // The ITP record links here to upload a new revision, so open the upload dialog straight away.
   const [uploadRequested, setUploadRequested] = useUrlFlag("upload");
@@ -530,7 +547,10 @@ export function ItpTrackerPage({ projectKey }: { projectKey: string }) {
             <div style={sectionKicker}>Master register</div>
             <h2 style={sectionTitle}>Supplier ITP programme</h2>
           </div>
-          <button style={primaryButton} disabled={setupMissing} onClick={() => { setFile(null); setDraft(emptyDraft); setDialogOpen(true); }}>+ Upload ITP / revision</button>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <button style={secondaryButton} disabled={setupMissing || exportingPoints || loading} title="Every witness, hold, review and approval point on the current ITPs, as an Excel file" onClick={() => void downloadPointsExcel()}>{exportingPoints ? "Preparing Excel…" : "Download points (Excel)"}</button>
+            <button style={primaryButton} disabled={setupMissing} onClick={() => { setFile(null); setDraft(emptyDraft); setDialogOpen(true); }}>+ Upload ITP / revision</button>
+          </div>
         </div>
         <div className="ims-tabs" style={viewTabs} role="tablist" aria-label="ITP register views">
           <button role="tab" aria-selected={registerView === "current"} data-active={registerView === "current" ? "true" : "false"} style={registerView === "current" ? activeViewTab : viewTab} onClick={() => setRegisterView("current")}>Current register ({rows.length})</button>
