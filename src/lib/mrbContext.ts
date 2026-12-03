@@ -37,3 +37,17 @@ export async function loadMrbContext(supabase: SupabaseClient, projectKey: strin
   }
   return context;
 }
+
+// WebP, GIF and BMP pictures cannot go into a PDF as they are; the browser redraws them as PNG.
+export async function convertImageToPng(bytes: Uint8Array, ext: string): Promise<Uint8Array | null> {
+  const type = ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : "image/webp";
+  const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type }));
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width; canvas.height = bitmap.height;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.fillStyle = "#ffffff"; context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+}

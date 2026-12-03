@@ -4,13 +4,16 @@
 // The front sheets state facts only (what was inspected, which documents are filed, where). They never state a result such as
 // "accepted", because the records themselves are the evidence for that.
 //
-// Only PDF files and PNG/JPEG images can become pages. Anything else (Word, Excel...) is listed on the last page as supplied
-// separately, and a file that cannot be read is listed there too, so nothing is left out silently.
+// Nothing is left out. ZIP files are opened and everything inside is filed under the NOI. PDF files and images become pages. Any
+// other file (Word, Excel...) gets a slip sheet at its place in the book and the file itself is embedded in the PDF as an
+// attachment; the same files are also returned as a companion ZIP for viewers that cannot open PDF attachments.
+// Only a file that cannot be fetched from storage at all is listed on the last page.
 
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, degrees, rgb, type PDFPage } from "pdf-lib";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { splitNoiList } from "./inspectionNoi";
+import { unzipSync, zipSync } from "fflate";
 
 export type MrbPoint = { id: string; section_number: string; activity_description: string; intervention_type: string; noi_number?: string | null };
 export type MrbFile = { id: string; file_name: string; file_path: string; file_size: number | null; uploaded_at: string; noi_numbers?: string | null };
@@ -37,6 +40,8 @@ export type MrbOptions = {
   to?: string; // last NOI to include (inclusive), empty for all
   includeEmpty?: boolean; // give an NOI with no files a front sheet anyway
   loadFile: (path: string) => Promise<Uint8Array>;
+  // Turns WebP, GIF or BMP into PNG bytes (browsers can; if absent such images are attached instead).
+  convertImage?: (bytes: Uint8Array, ext: string) => Promise<Uint8Array | null>;
   onProgress?: (text: string) => void;
 };
 
@@ -45,14 +50,17 @@ export type MrbResult = {
   fileName: string;
   pages: number;
   nois: number;
-  documents: number;
-  separate: string[]; // files that are listed but not merged (Word, Excel...)
-  unreadable: string[]; // files that could not be opened
+  documents: number; // documents shown as pages
+  attached: number; // documents embedded as attachments (Word, Excel...)
+  fromZips: number; // documents that came out of ZIP files
+  attachmentsZip: Uint8Array | null; // the attached files again, in NOI folders
+  attachmentsZipName: string;
+  missing: string[]; // files that could not be fetched from storage
   empty: string[]; // NOIs left out because they have no files
 };
 
-type Kind = "pdf" | "image" | "separate" | "unreadable";
-type Doc = { file: MrbFile; label: string; kind: Kind; pdf?: PDFDocument; image?: { bytes: Uint8Array; png: boolean }; pages: number; start: number };
+type Kind = "pdf" | "image" | "attached" | "missing";
+type Doc = { file: MrbFile; label: string; kind: Kind; bytes?: Uint8Array; pdf?: PDFDocument; image?: { bytes: Uint8Array; png: boolean }; pages: number; start: number; fromZip?: string; attachName?: string };
 type Cross = { noi: string; label: string; home: string };
 type Section = { noi: string; suppliers: Set<string>; itps: Set<string>; points: MrbPoint[]; records: MrbRecord[]; docs: Doc[]; cross: Cross[]; front: number; frontPages: number; start: number; end: number };
 
@@ -116,7 +124,7 @@ function groupByNoi(options: MrbOptions) {
       const applies = (tagged.length ? all.filter((noi) => tagged.includes(noi)) : all).filter(inRange).sort(byNoi);
       if (!applies.length) continue;
       const home = applies[0];
-      get(home).docs.push({ file, label: file.file_name, kind: "separate", pages: 0, start: 0 });
+      get(home).docs.push({ file, label: file.file_name, kind: "attached", pages: 1, start: 0 });
       for (const other of applies.slice(1)) get(other).cross.push({ noi: other, label: file.file_name, home });
     }
   }
@@ -130,37 +138,84 @@ function groupByNoi(options: MrbOptions) {
 
 // ------------------------------------------------------------------ the documents themselves
 
+const NATIVE_IMAGES = new Set(["png", "jpg", "jpeg"]);
+const CONVERT_IMAGES = new Set(["webp", "gif", "bmp"]);
+const JUNK = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini|~\$)/i;
+
+// Decides what a file becomes: pages (PDF, image) or an attachment (everything else, and anything that cannot be opened).
+async function classify(doc: Doc, bytes: Uint8Array, options: MrbOptions) {
+  const kind = ext(doc.label);
+  doc.bytes = bytes;
+  doc.pages = 1;
+  if (kind === "pdf") {
+    try {
+      const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
+      if (pdf.getPageCount() > 0) { doc.kind = "pdf"; doc.pdf = pdf; doc.pages = pdf.getPageCount(); return; }
+    } catch { /* attached as received below */ }
+    doc.kind = "attached"; return;
+  }
+  let png: Uint8Array | null = null;
+  if (CONVERT_IMAGES.has(kind) && options.convertImage) png = await options.convertImage(bytes, kind).catch(() => null);
+  if (NATIVE_IMAGES.has(kind) || png) {
+    const use = png || bytes; const isPng = png ? true : kind === "png";
+    try {
+      const probe = await PDFDocument.create();
+      if (isPng) await probe.embedPng(use); else await probe.embedJpg(use);
+      doc.kind = "image"; doc.image = { bytes: use, png: isPng }; return;
+    } catch { /* attached as received below */ }
+  }
+  doc.kind = "attached";
+}
+
+// Opens a ZIP and returns its files as documents (nested ZIPs too). Null means it is not a readable ZIP, so it is attached as it is.
+function openZip(doc: Doc, bytes: Uint8Array, depth: number): Doc[] | null {
+  let entries: Record<string, Uint8Array>;
+  try { entries = unzipSync(bytes); } catch { return null; }
+  const names = Object.keys(entries).filter((name) => !name.endsWith("/") && !JUNK.test(name)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (!names.length) return null;
+  const root = doc.fromZip || doc.label;
+  const result: Doc[] = [];
+  for (const name of names) {
+    const data = entries[name];
+    const child: Doc = {
+      file: { ...doc.file, id: `${doc.file.id}:${name}`, file_name: name, file_size: data.length },
+      label: `${root} / ${name}`, kind: "attached", pages: 1, start: 0, fromZip: root, bytes: data,
+    };
+    if (ext(name) === "zip" && depth < 3) {
+      const inner = openZip(child, data, depth + 1);
+      if (inner) { result.push(...inner); continue; }
+    }
+    result.push(child);
+  }
+  return result;
+}
+
 async function readDocuments(sections: Section[], options: MrbOptions) {
-  const unreadable: string[] = [];
-  const separate: string[] = [];
-  let done = 0;
+  const missing: string[] = [];
+  let done = 0; let fromZips = 0;
   const total = sections.reduce((sum, section) => sum + section.docs.length, 0);
   for (const section of sections) {
+    const next: Doc[] = [];
     for (const doc of section.docs) {
       done += 1;
       options.onProgress?.(`Reading documents (${done} of ${total}): ${doc.label}`);
-      const kind = ext(doc.label);
-      if (kind !== "pdf" && kind !== "png" && kind !== "jpg" && kind !== "jpeg") {
-        doc.kind = "separate";
-        separate.push(`${noiLabel(section.noi)}: ${doc.label}`);
-        continue;
-      }
-      try {
-        const bytes = await options.loadFile(doc.file.file_path);
-        if (kind === "pdf") {
-          const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
-          doc.kind = "pdf"; doc.pdf = pdf; doc.pages = pdf.getPageCount();
-          if (!doc.pages) throw new Error("no pages");
-        } else {
-          doc.kind = "image"; doc.image = { bytes, png: kind === "png" }; doc.pages = 1;
+      let bytes: Uint8Array;
+      try { bytes = await options.loadFile(doc.file.file_path); } catch { doc.kind = "missing"; doc.pages = 0; missing.push(`${noiLabel(section.noi)}: ${doc.label}`); next.push(doc); continue; }
+      if (ext(doc.label) === "zip") {
+        options.onProgress?.(`Opening ${doc.label}...`);
+        const opened = openZip(doc, bytes, 1);
+        if (opened) {
+          for (const child of opened) { await classify(child, child.bytes as Uint8Array, options); next.push(child); }
+          fromZips += opened.length;
+          continue;
         }
-      } catch {
-        doc.kind = "unreadable"; doc.pages = 0;
-        unreadable.push(`${noiLabel(section.noi)}: ${doc.label}`);
       }
+      await classify(doc, bytes, options);
+      next.push(doc);
     }
+    section.docs = next;
   }
-  return { unreadable, separate };
+  return { missing, fromZips };
 }
 
 // ------------------------------------------------------------------ front matter (jsPDF)
@@ -229,9 +284,9 @@ function buildIndex(options: MrbOptions, sections: Section[], plan: Plan, front:
       targets.push(section.front); kinds.push("line");
     }
     for (const d of section.docs) {
-      const merged = d.kind === "pdf" || d.kind === "image";
-      body.push(["  Doc", safe(`${d.label}${merged ? "" : d.kind === "separate" ? " (supplied separately)" : " (could not be read)"}`), merged ? pageRange(d.start, d.start + d.pages - 1) : "-"]);
-      targets.push(merged ? d.start : plan.notIncludedStart); kinds.push("line");
+      const here = d.kind !== "missing";
+      body.push(["  Doc", safe(`${d.label}${d.kind === "attached" ? " (attached file)" : d.kind === "missing" ? " (could not be retrieved)" : ""}`), here ? pageRange(d.start, d.start + d.pages - 1) : "-"]);
+      targets.push(here ? d.start : plan.notIncludedStart); kinds.push("line");
     }
     for (const c of section.cross) {
       const home = front.find((s) => s.noi === c.home);
@@ -304,9 +359,9 @@ function buildFront(options: MrbOptions, section: Section, plan: Plan, links: Li
   const docRows: string[][] = [];
   const docTargets: Array<number | null> = [];
   for (const d of section.docs) {
-    const merged = d.kind === "pdf" || d.kind === "image";
-    docRows.push([safe(d.label), merged ? (d.kind === "pdf" ? "PDF" : "Image") : ext(d.label).toUpperCase(), merged ? pageRange(d.start, d.start + d.pages - 1) : d.kind === "separate" ? "Separate" : "Not read"]);
-    docTargets.push(merged ? d.start : plan.notIncludedStart);
+    const here = d.kind !== "missing";
+    docRows.push([safe(`${d.label}${d.kind === "attached" ? " (attached file)" : ""}`), ext(d.label).toUpperCase() || "FILE", here ? pageRange(d.start, d.start + d.pages - 1) : "Not retrieved"]);
+    docTargets.push(here ? d.start : plan.notIncludedStart);
   }
   for (const c of section.cross) {
     docRows.push([safe(`${c.label} (filed under ${noiLabel(c.home)})`), ext(c.label).toUpperCase(), "See " + noiLabel(c.home)]);
@@ -331,14 +386,14 @@ function buildFront(options: MrbOptions, section: Section, plan: Plan, links: Li
   return { bytes: bytesOf(doc), pages, links };
 }
 
-function buildNotIncluded(options: MrbOptions, plan: Plan, items: { separate: string[]; unreadable: string[]; empty: string[] }): Part {
+function buildNotIncluded(options: MrbOptions, plan: Plan, items: { missing: string[]; empty: string[] }): Part {
   const doc = newDoc();
   band(doc, options.projectLabel, "Not included");
   doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(...TEAL);
-  doc.text("Not included as pages in this MRB", 14, 30);
+  doc.text("Not in this MRB", 14, 30);
   doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...INK);
-  doc.text(doc.splitTextToSize("These are held in the IMS under Inspection Records but could not be added as pages. Request them separately if they are needed.", 182), 14, 38);
-  let y = 50;
+  doc.text(doc.splitTextToSize("Everything filed in the IMS for these NOIs is in this MRB except what is listed here.", 182), 14, 38);
+  let y = 48;
   const section = (title: string, rows: string[]) => {
     if (!rows.length) return;
     autoTable(doc, {
@@ -348,12 +403,43 @@ function buildNotIncluded(options: MrbOptions, plan: Plan, items: { separate: st
     });
     y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || y) + 8;
   };
-  section("Supplied separately (Word, Excel and other formats)", items.separate);
-  section("Could not be read", items.unreadable);
+  section("Could not be retrieved from storage (check the file in Inspection Records)", items.missing);
   section("NOIs with no documents filed yet", items.empty);
   const pages = doc.getNumberOfPages();
-  for (let p = 1; p <= pages; p += 1) { doc.setPage(p); footer(doc, "Not included", plan.notIncludedStart + p - 1, plan.total); }
+  for (let p = 1; p <= pages; p += 1) { doc.setPage(p); footer(doc, "Not in this MRB", plan.notIncludedStart + p - 1, plan.total); }
   return { bytes: bytesOf(doc), pages, links: [] };
+}
+
+// A slip sheet stands in the book for each attached file: what it is, and where the file is held.
+function buildSlips(options: MrbOptions, slips: Array<{ doc: Doc; noi: string; attachName: string; zipPath: string }>, plan: Plan): Part {
+  const doc = newDoc();
+  slips.forEach((slip, i) => {
+    if (i > 0) doc.addPage();
+    band(doc, options.projectLabel, noiLabel(slip.noi));
+    doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(...TEAL);
+    doc.text("Document filed as an attachment", 14, 34);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...INK);
+    doc.text(doc.splitTextToSize("This document is not a PDF, so it cannot be shown as pages here. The original file is held in this MRB as follows.", 182), 14, 42);
+    const size = slip.doc.bytes ? `${(slip.doc.bytes.length / 1024).toFixed(slip.doc.bytes.length > 1048576 ? 0 : 1)} KB` : "-";
+    autoTable(doc, {
+      startY: 56, theme: "plain", margin: { left: 14, right: 14 },
+      body: [
+        ["NOI", noiLabel(slip.noi)],
+        ["Document", safe(slip.doc.label)],
+        ["Format", ext(slip.doc.label).toUpperCase() || "FILE"],
+        ["Size", size],
+        ["Embedded in this PDF as", safe(slip.attachName)],
+        ["Also in the attachments ZIP", safe(slip.zipPath)],
+      ],
+      styles: { fontSize: 10, cellPadding: { top: 2.2, bottom: 2.2, left: 0, right: 4 }, textColor: INK },
+      columnStyles: { 0: { fontStyle: "bold", cellWidth: 52, textColor: TEAL } },
+    });
+    const y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 110) + 10;
+    doc.setFontSize(9.5); doc.setTextColor(...INK);
+    doc.text(doc.splitTextToSize("To open it: in Adobe Acrobat, Foxit or Preview choose View > Show/Hide > Navigation Panes > Attachments (the paperclip) and open the file named above. If your PDF viewer does not show attachments, use the same file name in the attachments ZIP that came with this MRB.", 182), 14, y);
+    footer(doc, "Attached document", slip.doc.start, plan.total);
+  });
+  return { bytes: bytesOf(doc), pages: doc.getNumberOfPages(), links: [] };
 }
 
 // ------------------------------------------------------------------ assembling
@@ -426,10 +512,11 @@ export async function buildMrb(options: MrbOptions): Promise<MrbResult> {
   const empty = all.filter((s) => !sections.includes(s)).map((s) => noiLabel(s.noi));
   if (!sections.length) throw new Error("There is nothing to put in the MRB for that range: no NOIs with filed documents.");
 
-  const { unreadable, separate } = await readDocuments(sections, options);
+  const { missing, fromZips } = await readDocuments(sections, options);
   const merged = sections.reduce((n, s) => n + s.docs.filter((d) => d.kind === "pdf" || d.kind === "image").length, 0);
-  const notIncluded = { separate, unreadable, empty };
-  const hasNotIncluded = separate.length + unreadable.length + empty.length > 0;
+  const attachedTotal = sections.reduce((n, s) => n + s.docs.filter((d) => d.kind === "attached").length, 0);
+  const notIncluded = { missing, empty };
+  const hasNotIncluded = missing.length + empty.length > 0;
 
   // The index and front sheets say which page everything is on, and their own length decides those pages, so lay them out until stable.
   options.onProgress?.("Laying out the index and front sheets...");
@@ -471,32 +558,54 @@ export async function buildMrb(options: MrbOptions): Promise<MrbResult> {
   const linkParts: Array<{ part: Part; firstPage: number }> = [{ part: index, firstPage: plan.indexStart }];
   const outline: OutlineItem[] = [{ title: "Cover", page: 1 }, { title: "Index", page: plan.indexStart }];
 
+  // Slip sheets for the attached files (numbered now that every page number is fixed).
+  const slips: Array<{ doc: Doc; noi: string; attachName: string; zipPath: string }> = [];
+  const mimeFor = (name: string) => ({ pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", csv: "text/csv", txt: "text/plain", msg: "application/vnd.ms-outlook", zip: "application/zip" } as Record<string, string>)[ext(name)] || "application/octet-stream";
+  for (const section of sections) {
+    let seq = 0;
+    for (const d of section.docs) {
+      if (d.kind !== "attached") continue;
+      seq += 1;
+      const attachName = `${section.noi}.${seq} ${d.label}`.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+      d.attachName = attachName;
+      slips.push({ doc: d, noi: section.noi, attachName, zipPath: `${noiLabel(section.noi)}/${attachName}` });
+    }
+  }
+  const slipPart = slips.length ? buildSlips(options, slips, plan) : null;
+  const slipSource = slipPart ? await PDFDocument.load(slipPart.bytes) : null;
+  let slipIndex = 0;
+
   let n = 0;
   for (const [i, section] of sections.entries()) {
     await append(fronts[i].bytes);
     linkParts.push({ part: { ...fronts[i], links: frontLinks[i] }, firstPage: section.front });
     const children: OutlineItem[] = [{ title: "Front sheet", page: section.front }];
     for (const d of section.docs) {
-      if (d.kind !== "pdf" && d.kind !== "image") continue;
+      if (d.kind === "missing") continue;
       n += 1;
-      options.onProgress?.(`Adding documents (${n} of ${merged}): ${d.label}`);
+      options.onProgress?.(`Adding documents (${n} of ${merged + attachedTotal}): ${d.label}`);
       const label = `MRB page %PAGE% of ${plan.total} | ${noiLabel(section.noi)}`;
       if (d.kind === "pdf" && d.pdf) {
         const copied = await out.copyPages(d.pdf, d.pdf.getPageIndices());
         copied.forEach((page, k) => { out.addPage(page); stamp(page, label.replace("%PAGE%", String(d.start + k)), font); });
-      } else if (d.image) {
+      } else if (d.kind === "image" && d.image) {
         const image = d.image.png ? await out.embedPng(d.image.bytes) : await out.embedJpg(d.image.bytes);
         const page = out.addPage([595.28, 841.89]);
         const scale = Math.min(515 / image.width, 740 / image.height, 1);
         const w = image.width * scale; const h = image.height * scale;
         page.drawImage(image, { x: (595.28 - w) / 2, y: (841.89 - h) / 2 + 6, width: w, height: h });
         stamp(page, label.replace("%PAGE%", String(d.start)), font);
+      } else if (d.kind === "attached" && slipSource && d.bytes) {
+        const [slipPage] = await out.copyPages(slipSource, [slipIndex]);
+        slipIndex += 1;
+        out.addPage(slipPage);
+        await out.attach(d.bytes, d.attachName || d.label, { mimeType: mimeFor(d.label), description: `${noiLabel(section.noi)} | ${d.label}` });
       }
-      children.push({ title: d.label, page: d.start });
+      children.push({ title: d.kind === "attached" ? `${d.label} (attached)` : d.label, page: d.start });
     }
     outline.push({ title: `${noiLabel(section.noi)}${section.suppliers.size ? ` | ${[...section.suppliers].join(", ")}` : ""}`, page: section.front, children });
   }
-  if (notPart) { await append(notPart.bytes); outline.push({ title: "Not included in this MRB", page: plan.notIncludedStart }); }
+  if (notPart) { await append(notPart.bytes); outline.push({ title: "Not in this MRB", page: plan.notIncludedStart }); }
 
   addLinks(out, linkParts);
   addOutline(out, outline);
@@ -504,9 +613,18 @@ export async function buildMrb(options: MrbOptions): Promise<MrbResult> {
   out.setAuthor("Enshore Subsea");
   const bytes = await out.save();
   const stampDate = (options.issuedOn || new Date()).toISOString().slice(0, 10);
+  const base = options.projectLabel.replace(/[^A-Za-z0-9]+/g, "-");
+  let attachmentsZip: Uint8Array | null = null;
+  if (slips.length) {
+    options.onProgress?.("Packing the attached files into a ZIP...");
+    const files: Record<string, [Uint8Array, { level: 0 }]> = {};
+    for (const slip of slips) files[slip.zipPath] = [slip.doc.bytes as Uint8Array, { level: 0 }];
+    attachmentsZip = zipSync(files);
+  }
   return {
-    bytes, fileName: `${options.projectLabel.replace(/[^A-Za-z0-9]+/g, "-")}-MRB-${stampDate}.pdf`, pages: out.getPageCount(),
-    nois: sections.length, documents: merged, separate, unreadable, empty,
+    bytes, fileName: `${base}-MRB-${stampDate}.pdf`, pages: out.getPageCount(),
+    nois: sections.length, documents: merged, attached: attachedTotal, fromZips,
+    attachmentsZip, attachmentsZipName: `${base}-MRB-attachments-${stampDate}.zip`, missing, empty,
   };
 }
 

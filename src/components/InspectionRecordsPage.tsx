@@ -19,7 +19,7 @@ import { uploadContentType } from "../lib/fileTypes";
 import { getProject } from "../lib/projectRegistry";
 import { useProjectRegistry } from "../lib/useProjectRegistry";
 import { buildMrb, type MrbResult } from "../lib/mrbBuilder";
-import { loadMrbContext } from "../lib/mrbContext";
+import { convertImageToPng, loadMrbContext } from "../lib/mrbContext";
 
 const STORAGE_BUCKET = "project-documents";
 
@@ -582,6 +582,13 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
 
   // ── MRB ───────────────────────────────────────────────────────────────────
 
+  function saveBytes(bytes: Uint8Array, name: string, type: string) {
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+    const link = document.createElement("a");
+    link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
   // Builds the MRB in this browser from the records and their files, then downloads it as one PDF.
   async function generateMrb() {
     setMrbBusy(true); setMrbError(""); setMrbDone(null); setMrbProgress("Starting...");
@@ -598,12 +605,12 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
           if (error || !data) throw new Error(error?.message || "download failed");
           return new Uint8Array(await data.arrayBuffer());
         },
+        convertImage: convertImageToPng,
         onProgress: setMrbProgress,
       });
-      const url = URL.createObjectURL(new Blob([result.bytes as BlobPart], { type: "application/pdf" }));
-      const link = document.createElement("a");
-      link.href = url; link.download = result.fileName; document.body.appendChild(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      saveBytes(result.bytes, result.fileName, "application/pdf");
+      // The attached files again, in NOI folders, for viewers that cannot open PDF attachments.
+      if (result.attachmentsZip) setTimeout(() => saveBytes(result.attachmentsZip as Uint8Array, result.attachmentsZipName, "application/zip"), 900);
       setMrbDone(result); setMrbProgress("");
     } catch (err) {
       setMrbError(err instanceof Error ? err.message : "The MRB could not be built.");
@@ -817,7 +824,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
             </div>
             <div style={modalBody}>
               <div style={{ fontSize: 13, color: imsColours.muted, lineHeight: 1.5 }}>
-                One PDF for the project: a cover, a clickable index, a front sheet for each NOI (in number order) and then that NOI&apos;s documents, each page stamped with its MRB page number. It is built here in your browser from the files attached to the records.
+                One PDF for the project: a cover, a clickable index, a front sheet for each NOI (in number order) and then everything filed for that NOI, each page stamped with its MRB page number. It is built here in your browser from the files attached to the records.
               </div>
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ ...imsFieldStyle, flex: "1 1 160px" }}>
@@ -840,15 +847,21 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
                 <span>Give NOIs with no files yet a front sheet too. Otherwise they are left out and listed on the last page.</span>
               </label>
               <div style={{ fontSize: 12, color: imsColours.muted, lineHeight: 1.5 }}>
-                PDF files and PNG or JPEG images become pages. Word, Excel and other formats cannot, so they are listed on the last page as supplied separately. A large set can take a minute or two.
+                Nothing is left out. ZIP files are opened and what is inside is filed under the NOI. PDFs and pictures become pages. Word, Excel and other formats get a slip page in their place and the file is embedded in the PDF as an attachment, and also saved in a second download, a ZIP of those files. A large set can take a minute or two.
               </div>
               {mrbBusy && <div role="status" style={{ fontSize: 13, fontWeight: 700, color: imsColours.brand }}>{mrbProgress || "Working..."}</div>}
               {mrbError && <div role="alert" style={{ fontSize: 13, fontWeight: 700, color: imsColours.danger }}>{mrbError}</div>}
               {mrbDone && (
                 <div role="status" style={{ fontSize: 13, lineHeight: 1.6, background: imsColours.brandSoft, border: `1px solid ${imsColours.brandAccent}`, borderRadius: 10, padding: "10px 12px" }}>
-                  <strong>{mrbDone.fileName}</strong> has been downloaded: {mrbDone.pages} pages, {mrbDone.nois} NOI{mrbDone.nois === 1 ? "" : "s"}, {mrbDone.documents} document{mrbDone.documents === 1 ? "" : "s"}.
-                  {mrbDone.separate.length > 0 && <div>{mrbDone.separate.length} file{mrbDone.separate.length === 1 ? " is" : "s are"} supplied separately (Word, Excel or similar).</div>}
-                  {mrbDone.unreadable.length > 0 && <div style={{ color: imsColours.danger, fontWeight: 700 }}>{mrbDone.unreadable.length} file{mrbDone.unreadable.length === 1 ? "" : "s"} could not be read. See the last page.</div>}
+                  <strong>{mrbDone.fileName}</strong> has been downloaded: {mrbDone.pages} pages, {mrbDone.nois} NOI{mrbDone.nois === 1 ? "" : "s"}.
+                  <div>{mrbDone.documents} document{mrbDone.documents === 1 ? "" : "s"} shown as pages{mrbDone.fromZips > 0 ? `, including ${mrbDone.fromZips} file${mrbDone.fromZips === 1 ? "" : "s"} taken out of ZIP files` : ""}.</div>
+                  {mrbDone.attached > 0 && (
+                    <div>
+                      {mrbDone.attached} file{mrbDone.attached === 1 ? "" : "s"} (Word, Excel or similar) embedded as attachments, each with a slip page. They are also in <strong>{mrbDone.attachmentsZipName}</strong>, which downloads with the PDF.{" "}
+                      <button type="button" style={{ background: "none", border: 0, padding: 0, color: imsColours.brand, fontWeight: 800, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: 13 }} onClick={() => mrbDone.attachmentsZip && saveBytes(mrbDone.attachmentsZip, mrbDone.attachmentsZipName, "application/zip")}>Download the ZIP again</button>
+                    </div>
+                  )}
+                  {mrbDone.missing.length > 0 && <div style={{ color: imsColours.danger, fontWeight: 700 }}>{mrbDone.missing.length} file{mrbDone.missing.length === 1 ? "" : "s"} could not be retrieved from storage and {mrbDone.missing.length === 1 ? "is" : "are"} listed on the last page.</div>}
                   {mrbDone.empty.length > 0 && <div>{mrbDone.empty.length} NOI{mrbDone.empty.length === 1 ? " has" : "s have"} no files yet and {mrbDone.empty.length === 1 ? "is" : "are"} listed on the last page.</div>}
                 </div>
               )}
