@@ -629,6 +629,10 @@ function SectionRecords() {
       <p style={pStyle}>
         Recipients get an email listing the NOI, ITP and points, and a link to a <strong>ZIP of all the files</strong>. The link works for about six months and is on the storage domain, which recipients&apos; web filters normally allow. A very large record is split into numbered ZIPs (part 1 of 2 and so on), and the email says to download every part. The <strong>Download ZIP</strong> button in the table gives you the same pack yourself.
       </p>
+      <h3 style={h3Style}>Generate MRB</h3>
+      <p style={pStyle}>
+        <strong>Generate MRB</strong> (next to Add Inspection Record) builds the project&apos;s manufacturing record book as one PDF. Choose the <strong>From NOI</strong> and <strong>To NOI</strong> range, then click <strong>Generate PDF</strong>. The book has a cover, a clickable index, then a front sheet for each NOI in number order followed by that NOI&apos;s documents, each page stamped with its MRB page number. The front sheet states facts only (supplier, ITP, the inspection points and the documents filed); it never states a result. PDF files and PNG or JPEG images become pages. Word, Excel and other formats cannot, so they are listed on the last page as supplied separately, together with any file that could not be read and any NOI with no files yet.
+      </p>
       <Note>Files uploaded from a phone keep their right type, so Word, Excel and PowerPoint open in the right app. If a file link is blocked from opening in a new tab by a phone, it opens in the same tab; use Back to return.</Note>
     </>
   );

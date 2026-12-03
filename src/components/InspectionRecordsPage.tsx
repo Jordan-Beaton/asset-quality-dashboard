@@ -16,6 +16,10 @@ import {
   imsInputStyle, imsTextareaStyle, imsLabelStyle, imsFieldStyle,
 } from "./imsTheme";
 import { uploadContentType } from "../lib/fileTypes";
+import { getProject } from "../lib/projectRegistry";
+import { useProjectRegistry } from "../lib/useProjectRegistry";
+import { buildMrb, type MrbResult } from "../lib/mrbBuilder";
+import { loadMrbContext } from "../lib/mrbContext";
 
 const STORAGE_BUCKET = "project-documents";
 
@@ -220,6 +224,16 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
   const [loadingPoints, setLoadingPoints] = useState(false);
 
   const [showAdd, setShowAdd] = useState(false);
+  useProjectRegistry();
+  // Generate MRB
+  const [showMrb, setShowMrb] = useState(false);
+  const [mrbFrom, setMrbFrom] = useState("");
+  const [mrbTo, setMrbTo] = useState("");
+  const [mrbIncludeEmpty, setMrbIncludeEmpty] = useState(false);
+  const [mrbBusy, setMrbBusy] = useState(false);
+  const [mrbProgress, setMrbProgress] = useState("");
+  const [mrbError, setMrbError] = useState("");
+  const [mrbDone, setMrbDone] = useState<MrbResult | null>(null);
   const [addNois, setAddNois] = useState<string[]>([]);
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [fileNois, setFileNois] = useState<Record<string, string[]>>({});
@@ -566,8 +580,42 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
     } finally { setUploadingMore(false); if (moreFileRef.current) moreFileRef.current.value = ""; if (moreFolderRef.current) moreFolderRef.current.value = ""; }
   }
 
+  // ── MRB ───────────────────────────────────────────────────────────────────
+
+  // Builds the MRB in this browser from the records and their files, then downloads it as one PDF.
+  async function generateMrb() {
+    setMrbBusy(true); setMrbError(""); setMrbDone(null); setMrbProgress("Starting...");
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const issuedBy = String(user?.user_metadata?.full_name || user?.email || "");
+      setMrbProgress("Finding each inspection's ITP and supplier...");
+      const context = await loadMrbContext(supabase, projectKey, records);
+      const result = await buildMrb({
+        projectLabel: getProject(projectKey).label,
+        records, context, issuedBy, from: mrbFrom, to: mrbTo, includeEmpty: mrbIncludeEmpty,
+        loadFile: async (path) => {
+          const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(path);
+          if (error || !data) throw new Error(error?.message || "download failed");
+          return new Uint8Array(await data.arrayBuffer());
+        },
+        onProgress: setMrbProgress,
+      });
+      const url = URL.createObjectURL(new Blob([result.bytes as BlobPart], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = url; link.download = result.fileName; document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setMrbDone(result); setMrbProgress("");
+    } catch (err) {
+      setMrbError(err instanceof Error ? err.message : "The MRB could not be built.");
+      setMrbProgress("");
+    } finally {
+      setMrbBusy(false);
+    }
+  }
+
   // ── Derived values ────────────────────────────────────────────────────────
 
+  const allNois = Array.from(new Set(records.flatMap(r => splitNoiList(r.noi_number)))).sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0) || a.localeCompare(b));
   const totalComplete = records.filter(r => r.inspection_record_files.length > 0).length;
   const totalPending = records.length - totalComplete;
   // A record can list more than one supplier ("A, B"), so it matches any of them.
@@ -596,6 +644,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
       <section style={surface}>
         <div style={toolbar}>
           <button style={imsPrimaryButtonStyle} onClick={() => openAdd()}>＋ Add Inspection Record</button>
+          <button style={{ ...imsSecondaryButtonStyle, minHeight: 0 }} disabled={records.length === 0} title="Pull every NOI's records and documents into one PDF" onClick={() => { setMrbDone(null); setMrbError(""); setShowMrb(true); }}>Generate MRB</button>
           <select style={filterSel} value={filterStatus} onChange={e => setFilterStatus(e.target.value as "all" | "complete" | "pending")}>
             <option value="all">Status: All</option>
             <option value="complete">Complete</option>
@@ -757,6 +806,60 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
           </div>
         )}
       </section>
+
+      {/* ── GENERATE MRB MODAL ── */}
+      {showMrb && (
+        <div style={overlay} onClick={e => e.target === e.currentTarget && !mrbBusy && setShowMrb(false)}>
+          <div style={modal(560)}>
+            <div style={modalHeader}>
+              <span style={{ fontWeight: 800, fontSize: 14 }}>Generate MRB</span>
+              <button disabled={mrbBusy} onClick={() => setShowMrb(false)} style={{ background: "none", border: "none", color: "#fff", fontSize: 20, cursor: "pointer", lineHeight: 1 }}>✕</button>
+            </div>
+            <div style={modalBody}>
+              <div style={{ fontSize: 13, color: imsColours.muted, lineHeight: 1.5 }}>
+                One PDF for the project: a cover, a clickable index, a front sheet for each NOI (in number order) and then that NOI&apos;s documents, each page stamped with its MRB page number. It is built here in your browser from the files attached to the records.
+              </div>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ ...imsFieldStyle, flex: "1 1 160px" }}>
+                  <label style={imsLabelStyle} htmlFor="mrb-from">From NOI</label>
+                  <select id="mrb-from" style={filterSel} value={mrbFrom} disabled={mrbBusy} onChange={e => setMrbFrom(e.target.value)}>
+                    <option value="">First</option>
+                    {allNois.map(n => <option key={n} value={n}>NOI-{n}</option>)}
+                  </select>
+                </div>
+                <div style={{ ...imsFieldStyle, flex: "1 1 160px" }}>
+                  <label style={imsLabelStyle} htmlFor="mrb-to">To NOI</label>
+                  <select id="mrb-to" style={filterSel} value={mrbTo} disabled={mrbBusy} onChange={e => setMrbTo(e.target.value)}>
+                    <option value="">Last</option>
+                    {allNois.map(n => <option key={n} value={n}>NOI-{n}</option>)}
+                  </select>
+                </div>
+              </div>
+              <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, cursor: "pointer" }}>
+                <input type="checkbox" checked={mrbIncludeEmpty} disabled={mrbBusy} onChange={e => setMrbIncludeEmpty(e.target.checked)} style={{ accentColor: imsColours.brand, marginTop: 2 }} />
+                <span>Give NOIs with no files yet a front sheet too. Otherwise they are left out and listed on the last page.</span>
+              </label>
+              <div style={{ fontSize: 12, color: imsColours.muted, lineHeight: 1.5 }}>
+                PDF files and PNG or JPEG images become pages. Word, Excel and other formats cannot, so they are listed on the last page as supplied separately. A large set can take a minute or two.
+              </div>
+              {mrbBusy && <div role="status" style={{ fontSize: 13, fontWeight: 700, color: imsColours.brand }}>{mrbProgress || "Working..."}</div>}
+              {mrbError && <div role="alert" style={{ fontSize: 13, fontWeight: 700, color: imsColours.danger }}>{mrbError}</div>}
+              {mrbDone && (
+                <div role="status" style={{ fontSize: 13, lineHeight: 1.6, background: imsColours.brandSoft, border: `1px solid ${imsColours.brandAccent}`, borderRadius: 10, padding: "10px 12px" }}>
+                  <strong>{mrbDone.fileName}</strong> has been downloaded: {mrbDone.pages} pages, {mrbDone.nois} NOI{mrbDone.nois === 1 ? "" : "s"}, {mrbDone.documents} document{mrbDone.documents === 1 ? "" : "s"}.
+                  {mrbDone.separate.length > 0 && <div>{mrbDone.separate.length} file{mrbDone.separate.length === 1 ? " is" : "s are"} supplied separately (Word, Excel or similar).</div>}
+                  {mrbDone.unreadable.length > 0 && <div style={{ color: imsColours.danger, fontWeight: 700 }}>{mrbDone.unreadable.length} file{mrbDone.unreadable.length === 1 ? "" : "s"} could not be read. See the last page.</div>}
+                  {mrbDone.empty.length > 0 && <div>{mrbDone.empty.length} NOI{mrbDone.empty.length === 1 ? " has" : "s have"} no files yet and {mrbDone.empty.length === 1 ? "is" : "are"} listed on the last page.</div>}
+                </div>
+              )}
+            </div>
+            <div style={modalFooter}>
+              <button style={imsGhostButtonStyle} disabled={mrbBusy} onClick={() => setShowMrb(false)}>Close</button>
+              <button style={imsPrimaryButtonStyle} disabled={mrbBusy} onClick={() => void generateMrb()}>{mrbBusy ? "Building..." : mrbDone ? "Generate again" : "Generate PDF"}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── ADD RECORD MODAL ── */}
       {showAdd && (
