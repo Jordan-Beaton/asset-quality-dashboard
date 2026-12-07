@@ -125,6 +125,8 @@ const toolbar: CSSProperties = {
 // NOI reference beside its own description, one row per NOI; the header uses the same grid so the columns line up.
 const noiGrid: CSSProperties = { display: "grid", gridTemplateColumns: "104px minmax(200px, 1fr)", columnGap: 14, alignItems: "start" };
 
+const mrbLinkButton: CSSProperties = { background: "none", border: 0, padding: 0, color: imsColours.brand, fontWeight: 800, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: 12 };
+
 const filterSel: CSSProperties = {
   ...imsInputStyle, width: "auto", minHeight: 38, fontSize: 13, padding: "6px 10px",
 };
@@ -227,8 +229,9 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
   useProjectRegistry();
   // Generate MRB
   const [showMrb, setShowMrb] = useState(false);
-  const [mrbFrom, setMrbFrom] = useState("");
-  const [mrbTo, setMrbTo] = useState("");
+  const [mrbPicked, setMrbPicked] = useState<string[]>([]);
+  const [mrbRangeFrom, setMrbRangeFrom] = useState("");
+  const [mrbRangeTo, setMrbRangeTo] = useState("");
   const [mrbIncludeEmpty, setMrbIncludeEmpty] = useState(false);
   const [mrbBusy, setMrbBusy] = useState(false);
   const [mrbProgress, setMrbProgress] = useState("");
@@ -599,7 +602,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
       const context = await loadMrbContext(supabase, projectKey, records);
       const result = await buildMrb({
         projectLabel: getProject(projectKey).label,
-        records, context, issuedBy, from: mrbFrom, to: mrbTo, includeEmpty: mrbIncludeEmpty,
+        records, context, issuedBy, only: mrbPicked, includeEmpty: mrbIncludeEmpty,
         loadFile: async (path) => {
           const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(path);
           if (error || !data) throw new Error(error?.message || "download failed");
@@ -623,6 +626,11 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
   // ── Derived values ────────────────────────────────────────────────────────
 
   const allNois = Array.from(new Set(records.flatMap(r => splitNoiList(r.noi_number)))).sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0) || a.localeCompare(b));
+  const filesForNoi = (noi: string) => records.reduce((sum, record) => {
+    const nois = splitNoiList(record.noi_number);
+    if (!nois.includes(noi)) return sum;
+    return sum + record.inspection_record_files.filter(file => { const tagged = splitNoiList(file.noi_numbers); return tagged.length === 0 || tagged.includes(noi); }).length;
+  }, 0);
   const totalComplete = records.filter(r => r.inspection_record_files.length > 0).length;
   const totalPending = records.length - totalComplete;
   // A record can list more than one supplier ("A, B"), so it matches any of them.
@@ -651,7 +659,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
       <section style={surface}>
         <div style={toolbar}>
           <button style={imsPrimaryButtonStyle} onClick={() => openAdd()}>＋ Add Inspection Record</button>
-          <button style={{ ...imsSecondaryButtonStyle, minHeight: 0 }} disabled={records.length === 0} title="Pull every NOI's records and documents into one PDF" onClick={() => { setMrbDone(null); setMrbError(""); setShowMrb(true); }}>Generate MRB</button>
+          <button style={{ ...imsSecondaryButtonStyle, minHeight: 0 }} disabled={records.length === 0} title="Pull every NOI's records and documents into one PDF" onClick={() => { setMrbDone(null); setMrbError(""); setMrbPicked(allNois); setShowMrb(true); }}>Generate MRB</button>
           <select style={filterSel} value={filterStatus} onChange={e => setFilterStatus(e.target.value as "all" | "complete" | "pending")}>
             <option value="all">Status: All</option>
             <option value="complete">Complete</option>
@@ -826,20 +834,43 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
               <div style={{ fontSize: 13, color: imsColours.muted, lineHeight: 1.5 }}>
                 One PDF for the project: a cover, a clickable index, a front sheet for each NOI (in number order) and then everything filed for that NOI, each page stamped with its MRB page number. It is built here in your browser from the files attached to the records.
               </div>
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                <div style={{ ...imsFieldStyle, flex: "1 1 160px" }}>
-                  <label style={imsLabelStyle} htmlFor="mrb-from">From NOI</label>
-                  <select id="mrb-from" style={filterSel} value={mrbFrom} disabled={mrbBusy} onChange={e => setMrbFrom(e.target.value)}>
-                    <option value="">First</option>
-                    {allNois.map(n => <option key={n} value={n}>NOI-{n}</option>)}
-                  </select>
+              <div style={imsFieldStyle}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <span style={imsLabelStyle}>Tick the NOIs to include ({mrbPicked.length} of {allNois.length})</span>
+                  <span style={{ display: "flex", gap: 8 }}>
+                    <button type="button" style={mrbLinkButton} disabled={mrbBusy} onClick={() => setMrbPicked(allNois)}>Select all</button>
+                    <button type="button" style={mrbLinkButton} disabled={mrbBusy} onClick={() => setMrbPicked([])}>Clear</button>
+                  </span>
                 </div>
-                <div style={{ ...imsFieldStyle, flex: "1 1 160px" }}>
-                  <label style={imsLabelStyle} htmlFor="mrb-to">To NOI</label>
-                  <select id="mrb-to" style={filterSel} value={mrbTo} disabled={mrbBusy} onChange={e => setMrbTo(e.target.value)}>
-                    <option value="">Last</option>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 6, maxHeight: 230, overflowY: "auto", border: `1px solid ${imsColours.border}`, borderRadius: 10, padding: 8 }}>
+                  {allNois.map(n => {
+                    const files = filesForNoi(n);
+                    const on = mrbPicked.includes(n);
+                    return (
+                      <label key={n} style={{ display: "flex", gap: 7, alignItems: "center", fontSize: 12.5, cursor: "pointer", padding: "4px 6px", borderRadius: 7, background: on ? imsColours.brandSoft : "transparent" }}>
+                        <input type="checkbox" checked={on} disabled={mrbBusy} onChange={() => setMrbPicked(prev => prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n])} style={{ accentColor: imsColours.brand }} />
+                        <span style={{ fontWeight: 700 }}>NOI-{n}</span>
+                        <span style={{ color: imsColours.muted, fontSize: 11 }}>{files === 0 ? "no files" : `${files} file${files === 1 ? "" : "s"}`}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: imsColours.muted }}>
+                  <span>Tick a run in one go:</span>
+                  <select aria-label="Range from" style={filterSel} value={mrbRangeFrom} disabled={mrbBusy} onChange={e => setMrbRangeFrom(e.target.value)}>
+                    <option value="">from</option>
                     {allNois.map(n => <option key={n} value={n}>NOI-{n}</option>)}
                   </select>
+                  <select aria-label="Range to" style={filterSel} value={mrbRangeTo} disabled={mrbBusy} onChange={e => setMrbRangeTo(e.target.value)}>
+                    <option value="">to</option>
+                    {allNois.map(n => <option key={n} value={n}>NOI-{n}</option>)}
+                  </select>
+                  <button type="button" style={mrbLinkButton} disabled={mrbBusy || !mrbRangeFrom || !mrbRangeTo} onClick={() => {
+                    const lo = Math.min(parseInt(mrbRangeFrom, 10) || 0, parseInt(mrbRangeTo, 10) || 0);
+                    const hi = Math.max(parseInt(mrbRangeFrom, 10) || 0, parseInt(mrbRangeTo, 10) || 0);
+                    const inside = allNois.filter(n => { const v = parseInt(n, 10) || 0; return v >= lo && v <= hi; });
+                    setMrbPicked(prev => Array.from(new Set([...prev, ...inside])));
+                  }}>Add to selection</button>
                 </div>
               </div>
               <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, cursor: "pointer" }}>
@@ -868,7 +899,7 @@ export function InspectionRecordsPage({ projectKey }: { projectKey: string }) {
             </div>
             <div style={modalFooter}>
               <button style={imsGhostButtonStyle} disabled={mrbBusy} onClick={() => setShowMrb(false)}>Close</button>
-              <button style={imsPrimaryButtonStyle} disabled={mrbBusy} onClick={() => void generateMrb()}>{mrbBusy ? "Building..." : mrbDone ? "Generate again" : "Generate PDF"}</button>
+              <button style={imsPrimaryButtonStyle} disabled={mrbBusy || mrbPicked.length === 0} onClick={() => void generateMrb()}>{mrbBusy ? "Building..." : mrbDone ? "Generate again" : `Generate PDF (${mrbPicked.length} NOI${mrbPicked.length === 1 ? "" : "s"})`}</button>
             </div>
           </div>
         </div>

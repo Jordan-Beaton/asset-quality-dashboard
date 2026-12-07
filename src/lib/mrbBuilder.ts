@@ -36,6 +36,7 @@ export type MrbOptions = {
   context: MrbPointContext;
   issuedBy: string;
   issuedOn?: Date;
+  only?: string[]; // exactly these NOIs (any mix, e.g. 005, 008, 011). When given, from and to are ignored.
   from?: string; // first NOI to include (inclusive), empty for all
   to?: string; // last NOI to include (inclusive), empty for all
   includeEmpty?: boolean; // give an NOI with no files a front sheet anyway
@@ -94,7 +95,9 @@ function groupByNoi(options: MrbOptions) {
     if (!section) { section = { noi, suppliers: new Set(), itps: new Set(), points: [], records: [], docs: [], cross: [], front: 0, frontPages: 1, start: 0, end: 0 }; sections.set(noi, section); }
     return section;
   };
+  const only = options.only && options.only.length ? new Set(options.only.map((n) => n.replace(/^NOI-?/i, "").trim())) : null;
   const inRange = (noi: string) => {
+    if (only) return only.has(noi);
     const from = options.from ? numeric(options.from) : -Infinity;
     const to = options.to ? numeric(options.to) : Infinity;
     return numeric(noi) >= from && numeric(noi) <= to;
