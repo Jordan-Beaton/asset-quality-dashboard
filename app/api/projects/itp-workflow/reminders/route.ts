@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSiteOrigin } from "../../../../../src/lib/inviteLinks";
+import { withJobLog } from "../../../../../src/lib/jobLog";
 import { ItpWorkflowError, runReminders, serviceClient } from "../../../../../src/lib/itpWorkflowServer";
 
 export const runtime = "nodejs";
@@ -15,6 +16,14 @@ function sha256(value: string) {
 }
 
 export async function GET(request: Request) {
+  return withJobLog("itp-reminders", request, handleSchedule, (body) => {
+    const sent = Array.isArray(body.sent) ? body.sent.length : 0;
+    const warnings = Array.isArray(body.warnings) ? body.warnings.length : 0;
+    return `Checked ${body.checked ?? "?"}, sent ${sent}${warnings ? `, ${warnings} warning${warnings === 1 ? "" : "s"}` : ""}.`;
+  });
+}
+
+async function handleSchedule(request: Request) {
   const headers = { "Cache-Control": "no-store" };
   try {
     const secret = process.env.CRON_SECRET;

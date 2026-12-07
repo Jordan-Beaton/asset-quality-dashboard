@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSiteOrigin } from "../../../../src/lib/inviteLinks";
+import { withJobLog } from "../../../../src/lib/jobLog";
 import {
   SpeakUpError,
   failFrom,
@@ -32,6 +33,11 @@ function daysUntil(value: string, now: number) {
 }
 
 export async function GET(request: Request) {
+  // only the job name, time and a count are written down, never anything about a case
+  return withJobLog("speak-up-reminders", request, handleSchedule, (body) => `Open cases ${body.cases ?? "?"}, handlers emailed ${body.handlersNotified ?? "?"}.`);
+}
+
+async function handleSchedule(request: Request) {
   const headers = { "Cache-Control": "no-store" };
   try {
     // only the scheduler (or the administrator holding the secret) may run this

@@ -26,6 +26,12 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  // Scheduled jobs: /api/jobs/<name> called with GET by a scheduler, which has no sign-in. The route refuses anything without the
+  // CRON_SECRET bearer token or the job trigger key. POST (an Admin pressing Run now) and the job list still need a signed-in user.
+  if (request.method === "GET" && /^\/api\/jobs\/[a-z0-9-]+$/.test(publicPath)) {
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({
     request,
   });

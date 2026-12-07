@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ImsPermissionNotice, useImsPermissions } from "../../src/components/ImsPermissions";
 import { ImsButton, ImsPanel, ImsTabs, ImsTopMetaRow } from "../../src/components/ImsPrimitives";
+import { ScheduledJobsPanel } from "../../src/components/ScheduledJobsPanel";
 import { QualityKpiCard } from "../../src/components/QualityKpiCard";
 import { QualityPageHero } from "../../src/components/QualityPageHero";
 import SpeakUpAdminPanel from "../../src/components/speakup/SpeakUpAdminPanel";
@@ -20,7 +21,7 @@ import {
   imsTableStyle,
 } from "../../src/components/imsTheme";
 
-type AdminView = "dashboard" | "users" | "roles" | "company" | "reference" | "notifications" | "audit" | "speakup";
+type AdminView = "dashboard" | "users" | "roles" | "company" | "reference" | "notifications" | "audit" | "speakup" | "jobs";
 
 type PersonRow = {
   id: string;
@@ -138,6 +139,7 @@ const adminTabs: Array<{ value: AdminView; label: string }> = [
   { value: "users", label: "Users & Access" },
   { value: "reference", label: "Reference Data" },
   { value: "speakup", label: "Speak Up" },
+  { value: "jobs", label: "Scheduled Jobs" },
   { value: "audit", label: "Audit Log" },
 ];
 
@@ -367,7 +369,7 @@ export const dynamic = "force-dynamic";
 
 export default function AdminDashboardPage() {
   const imsPermissions = useImsPermissions();
-  const [activeView, setActiveView] = useUrlState<AdminView>("view", "users", ["dashboard", "users", "roles", "company", "reference", "notifications", "audit", "speakup"]);
+  const [activeView, setActiveView] = useUrlState<AdminView>("view", "users", ["dashboard", "users", "roles", "company", "reference", "notifications", "audit", "speakup", "jobs"]);
   const [data, setData] = useState<AdminData | null>(null);
   const [message, setMessage] = useState("Loading Admin / Settings...");
   const [isLoading, setIsLoading] = useState(true);
@@ -1568,6 +1570,8 @@ export default function AdminDashboardPage() {
           </p>
         </ImsPanel>
       ) : null}
+
+      {activeView === "jobs" ? <ScheduledJobsPanel /> : null}
 
       {activeView === "audit" ? (
         <ImsPanel title="Audit Log" subtitle="Read-only trace of Admin / Settings actions.">

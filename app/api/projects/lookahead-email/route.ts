@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ItpWorkflowError, resolveActor, serviceClient } from "../../../../src/lib/itpWorkflowServer";
+import { withJobLog } from "../../../../src/lib/jobLog";
 import { PROJECTS, getSettings, londonNow, runWeeklyLookahead, sendLookahead, type LookaheadRecipient } from "../../../../src/lib/lookaheadEmail";
 
 export const runtime = "nodejs";
@@ -22,6 +23,13 @@ function fail(error: unknown, fallback: string) {
 }
 
 export async function GET(request: Request) {
+  return withJobLog("weekly-lookahead", request, handleSchedule, (body) => {
+    const results = Array.isArray(body.results) ? (body.results as Array<{ outcome?: string }>) : [];
+    return results.map((item) => item.outcome).filter(Boolean).join(" | ") || "Ran.";
+  });
+}
+
+async function handleSchedule(request: Request) {
   try {
     const secret = process.env.CRON_SECRET;
     const triggerKey = process.env.LOOKAHEAD_TRIGGER_KEY;

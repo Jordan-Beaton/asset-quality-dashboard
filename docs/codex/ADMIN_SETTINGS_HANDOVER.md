@@ -61,6 +61,15 @@ Admin / Settings controls login users, invites, permissions, reference data, and
 - Invite/reset emails (`sendExistingInvite`, `inviteUser` in `app/api/admin-settings/route.ts`) go through Supabase Auth's own `resetPasswordForEmail`/`admin.inviteUserByEmail`, not Resend.
 - **Resolved 15 Sep 2026**: Supabase Auth's SMTP was on the default shared sender, which has a very low built-in rate limit (~2 per hour) — this was being hit after only 1-2 invite/reset sends and was previously mis-documented as a Resend limit. Fixed by configuring custom SMTP in Supabase Dashboard -> Authentication -> Emails -> SMTP Settings, pointed at Resend (`smtp.resend.com`, port 465, username `resend`, password = the Resend API key, sender `noreply@enshoresubsea.com`). Confirmed working via a live test reset email. Invite/reset emails now send through the same Resend infrastructure as the app's own notification emails and are no longer subject to Supabase's shared-sender limit. Copy Setup Link remains available as an email-free fallback regardless.
 
+## Scheduled Jobs (added 7 Dec 2026)
+
+- One address for scheduled jobs: `GET /api/jobs/<name>` (see `src/lib/jobs.ts` for the registry). A scheduler proves itself with the `CRON_SECRET` bearer token (Vercel) or the `x-job-key` header matching `JOBS_TRIGGER_KEY` (Supabase). `LOOKAHEAD_TRIGGER_KEY` is still accepted. `POST /api/jobs/<name>` is an Admin pressing Run now. The login gate (`src/lib/supabase/middleware.ts`) lets only a GET to `/api/jobs/<name>` through without a session.
+- Jobs: `weekly-lookahead`, `itp-reminders`, `job-watchdog` (runnable from the registry) and `speak-up-reminders` (logged and checked, but it keeps its own route and privacy handling).
+- Every run is written to `ims_job_runs` (`scripts/sql/ims_jobs.sql`). Logging never stops a job; if the table is missing the jobs run as before. The three original routes (`/api/speak-up/reminders`, `/api/projects/itp-workflow/reminders`, `/api/projects/lookahead-email` GET) are unchanged apart from `withJobLog`, and Vercel's crons in `vercel.json` still call them as the backup scheduler.
+- Supabase schedules the jobs on the minute (`scripts/sql/ims_jobs_schedule.sql`, needs `JOBS_TRIGGER_KEY` in Vercel and the same value in the SQL). The daily watchdog (14:30 UTC) checks each job ran when it should (`evaluateProblems`) and emails the alert list stored in `ims_job_settings`, once a day per set of problems.
+- Admin / Settings, Scheduled Jobs tab: jobs, last runs, problems, Run now, alert list. Tests of the watchdog rules: `scripts/tests/jobs-watchdog.test.mts` (run with `npx tsx`).
+- Login gate exceptions for the older job routes are still in place; they can be removed once nothing calls those addresses.
+
 ## Supabase And Env Notes
 
 - Vercel env vars include Supabase URL, anon key, service role, Resend key, notification from email, and OpenAI key.

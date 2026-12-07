@@ -92,6 +92,7 @@ function SectionOverview() {
           ["Users & Access", "Invite users, review access requests, set permissions, send setup links, deactivate access."],
           ["Reference Data", "Departments, projects (with MOC numbering and parts), and vessels / sites / clients."],
           ["Speak Up", "Manage the list of Speak Up handlers and download the site poster."],
+          ["Scheduled Jobs", "Everything the IMS does on a timer (the weekly lookahead email, ITP reminders, Speak Up reminders): when each last ran, what happened, a warning if one is late or failed, a Run now button for Admins, and who is emailed if a job needs attention."],
           ["Audit Log", "Read-only record of what Administrators have changed."],
         ]}
       />
