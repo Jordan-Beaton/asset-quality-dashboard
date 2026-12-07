@@ -170,6 +170,20 @@ export async function saveAlertSettings(service: SupabaseClient, settings: Alert
   if (error) throw new Error(error.message);
 }
 
+// Builds and sends the alert email. Returns an error message, or "" when it was sent.
+export async function sendAlertEmail(to: string[], problems: Problem[], isTest = false): Promise<string> {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.DOCUMENT_NOTIFICATIONS_FROM_EMAIL;
+  if (!apiKey || !from) return "Email is not configured on this environment.";
+  const rows = problems.map((p) => `<li><strong>${jobByName(p.job)?.title || p.job}</strong>: ${p.text}</li>`).join("");
+  const banner = isTest ? `<p style="background:#ECECE7;padding:8px 12px;border-radius:8px"><strong>This is a test.</strong> Nothing is wrong. It shows what an alert looks like and proves the email reaches you.</p>` : "";
+  const result = await new Resend(apiKey).emails.send({
+    from, to, subject: `${isTest ? "[TEST] " : ""}IMS scheduled job needs attention (${problems.length})`,
+    html: `${banner}<p>The Enshore IMS job watchdog found ${problems.length === 1 ? "a problem" : `${problems.length} problems`}:</p><ul>${rows}</ul><p>Open the IMS, Admin / Settings, Scheduled Jobs to see the history and press Run now.</p>`,
+  });
+  return result.error ? result.error.message : "";
+}
+
 export async function runWatchdog(service: SupabaseClient) {
   const { problems } = await findProblems(service);
   const settings = await getAlertSettings(service);
@@ -180,12 +194,8 @@ export async function runWatchdog(service: SupabaseClient) {
   const from = process.env.DOCUMENT_NOTIFICATIONS_FROM_EMAIL;
   // one email per day for the same set of problems
   if (problems.length && settings.emails.length && apiKey && from && !(settings.last_alert_on === today && settings.last_signature === signature)) {
-    const rows = problems.map((p) => `<li><strong>${jobByName(p.job)?.title || p.job}</strong>: ${p.text}</li>`).join("");
-    const result = await new Resend(apiKey).emails.send({
-      from, to: settings.emails, subject: `IMS scheduled job needs attention (${problems.length})`,
-      html: `<p>The Enshore IMS job watchdog found ${problems.length === 1 ? "a problem" : `${problems.length} problems`}:</p><ul>${rows}</ul><p>Open the IMS, Admin / Settings, Scheduled Jobs to see the history and press Run now.</p>`,
-    });
-    if (!result.error) {
+    const failure = await sendAlertEmail(settings.emails, problems);
+    if (!failure) {
       alerted = true;
       await saveAlertSettings(service, { ...settings, last_alert_on: today, last_signature: signature }, "job watchdog");
     }

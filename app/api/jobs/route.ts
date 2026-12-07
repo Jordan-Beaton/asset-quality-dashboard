@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ItpWorkflowError, resolveActor, serviceClient } from "../../../src/lib/itpWorkflowServer";
-import { JOBS, findProblems, getAlertSettings, saveAlertSettings, type JobRun } from "../../../src/lib/jobs";
+import { JOBS, findProblems, getAlertSettings, saveAlertSettings, sendAlertEmail, type JobRun } from "../../../src/lib/jobs";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -38,6 +38,14 @@ export async function POST(request: Request) {
     const actor = await resolveActor(service);
     if (!actor.isAdmin) throw new ItpWorkflowError("Only an Admin can change the alert list.", 403);
     const body = (await request.json().catch(() => ({}))) as { action?: string; emails?: unknown };
+    if (body.action === "test-alert") {
+      // a sample alert to the signed-in Admin only, never to the whole list
+      if (!actor.email) throw new ItpWorkflowError("Your email address could not be found.", 400);
+      const failure = await sendAlertEmail([actor.email], [{ job: "weekly-lookahead", text: "This is a sample problem, so you can see what an alert looks like." }], true);
+      if (failure) throw new ItpWorkflowError(`The test alert could not be sent: ${failure}`, 502);
+      const saved = (await getAlertSettings(service)).emails;
+      return NextResponse.json({ ok: true, message: `Test alert sent to ${actor.email}. Check your inbox and junk folder. Real alerts go to the saved list: ${saved.length ? saved.join(", ") : "nobody yet (the list is empty)"}.` }, { headers });
+    }
     if (body.action !== "save-alerts") throw new ItpWorkflowError("Unknown action.", 400);
     const seen = new Set<string>();
     const emails: string[] = [];

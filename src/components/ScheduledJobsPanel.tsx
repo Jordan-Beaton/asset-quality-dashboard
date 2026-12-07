@@ -48,6 +48,20 @@ export function ScheduledJobsPanel() {
     }
   }
 
+  async function testAlert() {
+    setBusy("test"); setNote(null);
+    try {
+      const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "test-alert" }) });
+      const body = (await response.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!response.ok) throw new Error(body.error || "That did not work.");
+      setNote({ tone: "ok", text: body.message || "Sent." });
+    } catch (failure) {
+      setNote({ tone: "bad", text: failure instanceof Error ? failure.message : "That did not work." });
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function saveAlerts() {
     setBusy("alerts"); setNote(null);
     try {
@@ -116,7 +130,13 @@ export function ScheduledJobsPanel() {
         <label htmlFor="job-alert-emails" style={{ fontWeight: 900, color: "#000000" }}>Who is emailed when a job needs attention</label>
         <div style={muted}>One email address per line. The watchdog checks every day at 14:30 and sends one email a day for the same problem. Leave empty for no emails; the warning above still shows.</div>
         <textarea id="job-alert-emails" rows={3} value={alertText} disabled={!data.canRun} onChange={(event) => { setAlertText(event.target.value); setAlertDirty(true); }} placeholder="name@enshoresubsea.com" style={textarea} />
-        {data.canRun ? <div><button type="button" style={runButton} disabled={busy !== "" || !alertDirty} onClick={() => void saveAlerts()}>{busy === "alerts" ? "Saving..." : "Save"}</button></div> : <div style={muted}>Only an Admin can change this list.</div>}
+        {data.canRun ? (
+          <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="button" style={runButton} disabled={busy !== "" || !alertDirty} onClick={() => void saveAlerts()}>{busy === "alerts" ? "Saving..." : "Save"}</button>
+            <button type="button" style={testButton} disabled={busy !== ""} onClick={() => void testAlert()}>{busy === "test" ? "Sending..." : "Send a test alert to me"}</button>
+            <span style={muted}>A test goes only to you, never to the list.</span>
+          </div>
+        ) : <div style={muted}>Only an Admin can change this list.</div>}
       </div>
     </ImsPanel>
   );
@@ -131,4 +151,5 @@ const pillGood: CSSProperties = { ...pill, background: "#ECECE7", color: "#00567
 const pillNeutral: CSSProperties = { ...pill, background: "#ECECE7", color: "#53565A" };
 const pillBad: CSSProperties = { ...pill, background: "#F93822", color: "#ffffff" };
 const runButton: CSSProperties = { padding: "9px 15px", border: 0, borderRadius: 10, background: "#005670", color: "#ffffff", fontWeight: 800, cursor: "pointer" };
+const testButton: CSSProperties = { ...runButton, background: "#D0D0CE", color: "#000000" };
 const textarea: CSSProperties = { padding: "10px 12px", borderRadius: 10, border: "1px solid #D0D0CE", background: "#ffffff", color: "#000000", fontFamily: "inherit", fontSize: 14, boxSizing: "border-box", width: "100%", maxWidth: 520, resize: "vertical" };
