@@ -1,0 +1,46 @@
+name: Checks
+
+# Runs the logic tests on every push to main, and a read-only smoke test of the live site after each push and every morning.
+# A failure emails whoever pushed (GitHub's default). Vercel still deploys on its own; these checks warn, they do not hold a deploy back.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  logic:
+    name: Logic tests and UI contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run check:ui
+
+  smoke:
+    name: Live site smoke test (read only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Give Vercel time to deploy a push
+        if: github.event_name == 'push'
+        run: sleep 240
+      - name: Smoke test
+        run: npm run test:e2e
+        env:
+          # Without the two secrets only the sign-in-free checks run. Add them under Settings > Secrets and variables > Actions.
+          IMS_TEST_EMAIL: ${{ secrets.IMS_TEST_EMAIL }}
+          IMS_TEST_PASSWORD: ${{ secrets.IMS_TEST_PASSWORD }}
+          CHROME_PATH: /usr/bin/google-chrome

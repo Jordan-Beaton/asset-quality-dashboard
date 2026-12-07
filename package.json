@@ -9,7 +9,9 @@
     "lint": "eslint",
     "lint:app": "eslint app src scripts/check-ims-ui-contract.mjs",
     "check:ui": "node scripts/check-ims-ui-contract.mjs",
-    "check": "npm run check:ui && npm run lint:app && npm run build"
+    "check": "npm run check:ui && npm run lint:app && npm run build",
+    "test": "tsx scripts/tests/run.mts",
+    "test:e2e": "tsx scripts/tests/e2e/smoke.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.10.2",
@@ -47,6 +49,7 @@
     "mammoth": "^1.12.0",
     "pdf-parse": "^2.4.5",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "xlsx": "^0.18.5"
   }

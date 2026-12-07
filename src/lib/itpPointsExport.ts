@@ -26,17 +26,10 @@ function currentRevision(itp: PointsExportItp) {
   return revisions.find((revision) => revision.is_current) || [...revisions].sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at))[0];
 }
 
-type Row = { itp: PointsExportItp; revision: string; code: string; section: string; activity: string; status: string; date: string; noi: string; reviewer: string; decidedBy: string; decidedOn: string; notes: string };
+export type Row = { itp: PointsExportItp; revision: string; code: string; section: string; activity: string; status: string; date: string; noi: string; reviewer: string; decidedBy: string; decidedOn: string; notes: string };
 
-export async function exportItpPointsExcel(projectKey: string, projectLabel: string, itps: PointsExportItp[]) {
-  const [noiResult, reviewResult] = await Promise.all([
-    supabase.from("project_noi_points").select("*").eq("project_key", projectKey),
-    supabase.from("project_review_points").select("*").eq("project_key", projectKey),
-  ]);
-  if (noiResult.error) throw new Error(noiResult.error.message);
-  // The review points register is separate; if it has not been set up yet the extract still carries the witness and hold points.
-  const reviewPoints = reviewResult.error ? [] : reviewResult.data || [];
-
+// Turns the stored points into the rows of the extract: current revision of each ITP only, sorted by ITP, section and type.
+export function buildPointRows(itps: PointsExportItp[], noiPoints: any[], reviewPoints: any[]): Row[] {
   const current = new Map<string, { itp: PointsExportItp; revisionId: string; revision: string }>();
   for (const itp of itps) {
     const revision = currentRevision(itp);
@@ -44,7 +37,7 @@ export async function exportItpPointsExcel(projectKey: string, projectLabel: str
   }
 
   const rows: Row[] = [];
-  for (const point of noiResult.data || []) {
+  for (const point of noiPoints) {
     const match = current.get(point.itp_id);
     if (!match || point.revision_id !== match.revisionId) continue;
     rows.push({
@@ -62,12 +55,25 @@ export async function exportItpPointsExcel(projectKey: string, projectLabel: str
       noi: "", reviewer: String(point.reviewer || ""), decidedBy: String(point.decided_by || ""), decidedOn: dayOnly(point.decided_at), notes: String(point.decision_note || ""),
     });
   }
-  if (!rows.length) return { count: 0, itps: 0 };
-
   rows.sort((a, b) =>
     a.itp.document_number.localeCompare(b.itp.document_number, undefined, { numeric: true })
     || a.section.localeCompare(b.section, undefined, { numeric: true })
     || typeRank(a.code) - typeRank(b.code));
+  return rows;
+}
+
+export async function exportItpPointsExcel(projectKey: string, projectLabel: string, itps: PointsExportItp[]) {
+  const [noiResult, reviewResult] = await Promise.all([
+    supabase.from("project_noi_points").select("*").eq("project_key", projectKey),
+    supabase.from("project_review_points").select("*").eq("project_key", projectKey),
+  ]);
+  if (noiResult.error) throw new Error(noiResult.error.message);
+  // The review points register is separate; if it has not been set up yet the extract still carries the witness and hold points.
+  const reviewPoints = reviewResult.error ? [] : reviewResult.data || [];
+
+  const rows = buildPointRows(itps, noiResult.data || [], reviewPoints);
+  if (!rows.length) return { count: 0, itps: 0 };
+
 
   const HEADERS = ["ITP Number", "Rev", "ITP Title", "Supplier", "Scope", "Point Type", "Code", "Section", "Activity Description", "Status", "Planned / Target Date", "NOI Number", "Reviewer", "Decided By", "Decision Date", "Notes"];
   const WIDTHS = [16, 6, 30, 20, 12, 18, 7, 9, 56, 12, 16, 11, 20, 20, 13, 34];

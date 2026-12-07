@@ -3,10 +3,10 @@ import { callerTrigger, withJobLog } from "../../src/lib/jobLog";
 
 const run = (job: string, iso: string, ok = true, outcome = "ok"): JobRun => ({ id: `${job}${iso}`, job, trigger: "vercel", started_at: iso, finished_at: iso, ok, outcome });
 const la = (over: Partial<{ enabled: boolean; recipients: number; last_sent_on: string | null }> = {}) => ({ enabled: true, recipients: 6, send_weekday: 3, send_hour: 12, last_sent_on: null as string | null, ...over });
-let failures = 0;
-const check = (name: string, got: unknown, want: unknown) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) failures += 1; console.log(ok ? "PASS" : "FAIL", name, ok ? "" : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
+import { check, section } from "./harness";
 const texts = (input: Parameters<typeof evaluateProblems>[0]) => evaluateProblems(input).map((p) => p.job);
 
+section("Scheduled jobs: watchdog rules, callers, log wrapper");
 // 2 Dec 2026 is a Wednesday (GMT: UK time = UTC)
 const wed = (hhmm: string) => new Date(`2026-12-02T${hhmm}:00Z`);
 check("Wednesday 13:00, email not sent yet: too early to worry", texts({ now: wed("13:00"), runs: [], lookahead: la() }), []);
@@ -67,5 +67,3 @@ calls = 0;
 const dry = await withJobLog("weekly-lookahead", req({}, "https://x.test/api/projects/lookahead-email?dry=1"), handler(200, { dryRun: true }), sum);
 check("wrapper leaves a dry run alone", { status: dry.status, calls }, { status: 200, calls: 1 });
 
-console.log(failures ? `${failures} FAILED` : "ALL PASSED");
-process.exit(failures ? 1 : 0);
