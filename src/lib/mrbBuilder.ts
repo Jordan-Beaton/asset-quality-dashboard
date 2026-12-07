@@ -281,7 +281,8 @@ function buildIndex(options: MrbOptions, sections: Section[], plan: Plan, front:
   const kinds: Array<"noi" | "line"> = [];
   for (const section of front) {
     const suppliers = [...section.suppliers].join(", ");
-    body.push([noiLabel(section.noi), safe(suppliers ? `${suppliers}` : ""), pageRange(section.front, section.end)]); targets.push(section.front); kinds.push("noi");
+    const title = section.records.map((r) => (r.noi_description || "").trim()).find(Boolean) || "";
+    body.push([noiLabel(section.noi), safe([title, suppliers].filter(Boolean).join(" | ")), pageRange(section.front, section.end)]); targets.push(section.front); kinds.push("noi");
     for (const point of section.points) {
       body.push([safe(point.section_number ? `  ${point.section_number}` : "  Manual"), safe(`${point.activity_description} (${typeText(point.intervention_type)})`), String(section.front)]);
       targets.push(section.front); kinds.push("line");
