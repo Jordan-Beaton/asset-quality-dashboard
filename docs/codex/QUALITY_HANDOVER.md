@@ -38,6 +38,8 @@ Quality Management is the master visual reference for the IMS. Equivalent pages 
   - Nothing is written until "Approve Updates" is clicked, and the identity check refuses a document whose NCR Number doesn't match the record you're updating.
   - Supports a back-and-forth negotiation: "Reject - Keep as Evidence" attaches the returned file (so every round of the exchange is on file, even a rejected one) without changing any field, so a later, revised response can go through the same upload/review flow again.
 
+- Record extras (7 Dec 2026, Concept A of the Quality review): optional supplier (typed and remembered), raised by (automatic from the signed-in person), disposition, quantity affected, containment done by/on, repeat-of-an-earlier-NCR, planned effectiveness check and checker, internal hours and cost. They live on `ncrs` via `scripts/sql/ncr_record_extras.sql` (additive, safe to re-run). The UI hides every one of them until that SQL has been run (`ncrExtrasReady` in `app/ncr-capa/page.tsx`), so the page works before and after. A named owner is now required when creating an NCR (not when editing; team-owned open NCRs show an "Owner needed" flag in the register). The create form offers a suggested due date by severity (High 30, Medium 60, Low 90 days) as a button, never forced. Not yet built from the concept: change history, Chase email, supplier tab, and the new fields in the PDF/Word/Excel outputs.
+
 ## Audits
 
 - Uses internal tab layout.

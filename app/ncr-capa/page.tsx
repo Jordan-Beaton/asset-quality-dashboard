@@ -71,6 +71,18 @@ type Ncr = {
   root_cause_description: string | null;
   supplier_response: string | null;
   supplier_acknowledgement: string | null;
+  // Added by scripts/sql/ncr_record_extras.sql. Absent until that SQL has been run.
+  supplier?: string | null;
+  raised_by?: string | null;
+  disposition?: string | null;
+  quantity_affected?: string | null;
+  containment_by?: string | null;
+  containment_on?: string | null;
+  repeat_of?: string | null;
+  effectiveness_check?: string | null;
+  effectiveness_checker?: string | null;
+  internal_hours?: number | null;
+  cost_amount?: number | null;
 };
 
 type Capa = {
@@ -163,6 +175,17 @@ type CombinedRow = {
   root_cause_description: string;
   supplier_response: string;
   supplier_acknowledgement: string;
+  supplier: string;
+  raised_by: string;
+  disposition: string;
+  quantity_affected: string;
+  containment_by: string;
+  containment_on: string;
+  repeat_of: string;
+  effectiveness_check: string;
+  effectiveness_checker: string;
+  internal_hours: string;
+  cost_amount: string;
   correction_description: string;
   corrective_action_description: string;
   effectiveness_status: string;
@@ -833,6 +856,23 @@ async function tryLoadNcrOptions(): Promise<LinkedOption[]> {
   return [];
 }
 
+// Suggested close-out time by severity, offered (never forced) when an NCR is raised.
+const DUE_DAYS_BY_SEVERITY: Record<string, number> = { High: 30, Medium: 60, Low: 90 };
+function suggestedDueDate(severity: string) {
+  const days = DUE_DAYS_BY_SEVERITY[severity] || 60;
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+function toNumberOrNull(value: string) {
+  const cleaned = (value || "").replace(/[^0-9.\-]/g, "");
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+const DISPOSITION_OPTIONS = ["Not applicable", "Use as is", "Rework", "Repair", "Scrap", "Return to supplier"];
+const EFFECTIVENESS_CHECK_OPTIONS = ["Check 30 days after closing", "Check 90 days after closing", "Check 180 days after closing", "Not required"];
+
 function NcrCapaPageContent() {
   const imsPermissions = useImsPermissions();
   const searchParams = useSearchParams();
@@ -933,6 +973,7 @@ function NcrCapaPageContent() {
     due_date: "",
     project: "",
     source_type: "Internal",
+    supplier: "",
     root_cause_category: "",
     root_cause_description: "",
   });
@@ -1120,6 +1161,13 @@ function NcrCapaPageContent() {
     setEditRootCauseOther(getOtherRootCauseCategoryText(selectedRow?.root_cause_category || ""));
   }, [selectedRow]);
 
+  // The new record fields only appear once scripts/sql/ncr_record_extras.sql has been run (the columns then exist on every row).
+  const ncrExtrasReady = ncrs.some((n) => "raised_by" in n);
+  const supplierOptions = useMemo(
+    () => Array.from(new Set(ncrs.map((n) => (n.supplier || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [ncrs]
+  );
+
   const combinedRows = useMemo<CombinedRow[]>(() => {
     const mappedNcrs: CombinedRow[] = ncrs.map((n) => ({
       type: "NCR",
@@ -1143,6 +1191,17 @@ function NcrCapaPageContent() {
       root_cause_description: n.root_cause_description || "",
       supplier_response: n.supplier_response || "",
       supplier_acknowledgement: n.supplier_acknowledgement || "",
+      supplier: n.supplier || "",
+      raised_by: n.raised_by || "",
+      disposition: n.disposition || "",
+      quantity_affected: n.quantity_affected || "",
+      containment_by: n.containment_by || "",
+      containment_on: n.containment_on || "",
+      repeat_of: n.repeat_of || "",
+      effectiveness_check: n.effectiveness_check || "",
+      effectiveness_checker: n.effectiveness_checker || "",
+      internal_hours: n.internal_hours == null ? "" : String(n.internal_hours),
+      cost_amount: n.cost_amount == null ? "" : String(n.cost_amount),
       correction_description: "",
       corrective_action_description: "",
       effectiveness_status: "Pending",
@@ -1174,6 +1233,17 @@ function NcrCapaPageContent() {
       root_cause_description: "",
       supplier_response: "",
       supplier_acknowledgement: "",
+      supplier: "",
+      raised_by: "",
+      disposition: "",
+      quantity_affected: "",
+      containment_by: "",
+      containment_on: "",
+      repeat_of: "",
+      effectiveness_check: "",
+      effectiveness_checker: "",
+      internal_hours: "",
+      cost_amount: "",
       correction_description: c.correction_description || "",
       corrective_action_description: c.corrective_action_description || "",
       effectiveness_status: normaliseEffectivenessStatus(c.effectiveness_status),
@@ -1977,9 +2047,30 @@ function NcrCapaPageContent() {
       return;
     }
 
+    // Every NCR needs one named person who can be chased, not a team.
+    if (!newNcr.owner.trim()) {
+      alert("Please choose a named owner. A person is needed so reminders reach someone.");
+      return;
+    }
+
     setSaving(true);
 
     const nextNumber = buildNextNumber("NCR", ncrs.map((n) => n.ncr_number));
+
+    // Who raised it, taken from the signed-in person (only when the new columns exist).
+    let raisedBy: string | null = null;
+    if (ncrExtrasReady) {
+      try {
+        const { data: userData } = await supabase.auth.getUser();
+        const email = userData.user?.email || "";
+        if (email) {
+          const { data: person } = await supabase.from("people").select("name").ilike("email", email).maybeSingle();
+          raisedBy = (person?.name as string | undefined) || email;
+        }
+      } catch {
+        raisedBy = null;
+      }
+    }
 
     const { data, error } = await supabase
       .from("ncrs")
@@ -2000,6 +2091,7 @@ function NcrCapaPageContent() {
             source_type: newNcr.source_type,
             root_cause_category: resolveRootCauseCategory(newNcr.root_cause_category, newRootCauseOther) || null,
             root_cause_description: newNcr.root_cause_description.trim() || null,
+            ...(ncrExtrasReady ? { supplier: newNcr.supplier.trim() || null, raised_by: raisedBy } : {}),
           },
       ])
       .select("*")
@@ -2039,6 +2131,7 @@ function NcrCapaPageContent() {
       due_date: "",
       project: "",
       source_type: "Internal",
+      supplier: "",
       root_cause_category: "",
       root_cause_description: "",
     });
@@ -2202,6 +2295,20 @@ function NcrCapaPageContent() {
           root_cause_description: record.root_cause_description || null,
           supplier_response: record.supplier_response || null,
           supplier_acknowledgement: record.supplier_acknowledgement || null,
+          ...(ncrExtrasReady
+            ? {
+                supplier: record.supplier.trim() || null,
+                disposition: record.disposition || null,
+                quantity_affected: record.quantity_affected.trim() || null,
+                containment_by: record.containment_by.trim() || null,
+                containment_on: record.containment_on || null,
+                repeat_of: record.repeat_of.trim() || null,
+                effectiveness_check: record.effectiveness_check || null,
+                effectiveness_checker: record.effectiveness_checker.trim() || null,
+                internal_hours: toNumberOrNull(record.internal_hours),
+                cost_amount: toNumberOrNull(record.cost_amount),
+              }
+            : {}),
         })
         .eq("id", record.id);
 
@@ -3841,6 +3948,33 @@ function NcrCapaPageContent() {
                     />
                   </div>
 
+                  {ncrExtrasReady ? (
+                    <>
+                      <div>
+                        <label style={labelStyle}>Supplier (if applicable)</label>
+                        <input
+                          style={inputStyle}
+                          list="ncr-suppliers"
+                          value={editRow.supplier}
+                          onChange={(e) => setEditRow({ ...editRow, supplier: e.target.value })}
+                          placeholder="Start typing a supplier"
+                        />
+                        <datalist id="ncr-suppliers">
+                          {supplierOptions.map((name) => (
+                            <option key={name} value={name} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Raised</label>
+                        <div style={ncrReadOnlyValueStyle}>
+                          {editRow.created_at ? formatDate(editRow.created_at) : "-"}
+                          {editRow.raised_by ? ` by ${editRow.raised_by}` : ""}
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+
                   <div>
                     <label style={labelStyle}>Due Date</label>
                     <input
@@ -3906,6 +4040,54 @@ function NcrCapaPageContent() {
                           }
                         />
                       </div>
+
+                      {ncrExtrasReady ? (
+                        <>
+                          <div>
+                            <label style={labelStyle}>Disposition</label>
+                            <select
+                              style={inputStyle}
+                              value={editRow.disposition}
+                              onChange={(e) => setEditRow({ ...editRow, disposition: e.target.value })}
+                            >
+                              <option value="">Not set</option>
+                              {DISPOSITION_OPTIONS.map((option) => (
+                                <option key={option} value={option}>
+                                  {option}
+                                </option>
+                              ))}
+                            </select>
+                            <div style={ncrHintStyle}>What happens to the affected item or work.</div>
+                          </div>
+                          <div>
+                            <label style={labelStyle}>Quantity affected</label>
+                            <input
+                              style={inputStyle}
+                              value={editRow.quantity_affected}
+                              onChange={(e) => setEditRow({ ...editRow, quantity_affected: e.target.value })}
+                              placeholder="For example 4 plates"
+                            />
+                          </div>
+                          <div>
+                            <label style={labelStyle}>Containment done by</label>
+                            <input
+                              style={inputStyle}
+                              value={editRow.containment_by}
+                              onChange={(e) => setEditRow({ ...editRow, containment_by: e.target.value })}
+                              placeholder="Name"
+                            />
+                          </div>
+                          <div>
+                            <label style={labelStyle}>Containment done on</label>
+                            <input
+                              type="date"
+                              style={inputStyle}
+                              value={editRow.containment_on ? editRow.containment_on.slice(0, 10) : ""}
+                              onChange={(e) => setEditRow({ ...editRow, containment_on: e.target.value })}
+                            />
+                          </div>
+                        </>
+                      ) : null}
                 </div>
               </div>
             </WorkbenchStep>
@@ -3956,6 +4138,29 @@ function NcrCapaPageContent() {
                           }
                         />
                       </div>
+
+                      {ncrExtrasReady ? (
+                        <div style={{ gridColumn: "1 / -1" }}>
+                          <label style={labelStyle}>Repeat of an earlier NCR?</label>
+                          <input
+                            style={inputStyle}
+                            list="ncr-numbers"
+                            value={editRow.repeat_of}
+                            onChange={(e) => setEditRow({ ...editRow, repeat_of: e.target.value })}
+                            placeholder="Type an NCR number, or leave empty"
+                          />
+                          <datalist id="ncr-numbers">
+                            {ncrs
+                              .filter((n) => n.id !== editRow.id && n.ncr_number)
+                              .map((n) => (
+                                <option key={n.id} value={n.ncr_number || ""}>
+                                  {n.title || ""}
+                                </option>
+                              ))}
+                          </datalist>
+                          <div style={ncrHintStyle}>Linking repeats shows which problems keep coming back.</div>
+                        </div>
+                      ) : null}
 
                   <div style={formSectionTitleStyle}>D. Corrective Action</div>
                       <div style={{ gridColumn: "1 / -1" }}>
@@ -4063,6 +4268,62 @@ function NcrCapaPageContent() {
                       {closedAt ? formatDate(closedAt) : "Not closed yet"}
                     </div>
                   </div>
+
+                  {ncrExtrasReady ? (
+                    <>
+                      <div>
+                        <label style={labelStyle}>Effectiveness check</label>
+                        <select
+                          style={inputStyle}
+                          value={editRow.effectiveness_check}
+                          onChange={(e) => setEditRow({ ...editRow, effectiveness_check: e.target.value })}
+                        >
+                          <option value="">Not planned yet</option>
+                          {EFFECTIVENESS_CHECK_OPTIONS.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                        <div style={ncrHintStyle}>Has it happened again? Decide when someone will look.</div>
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Checker</label>
+                        <select
+                          style={inputStyle}
+                          value={editRow.effectiveness_checker}
+                          onChange={(e) => setEditRow({ ...editRow, effectiveness_checker: e.target.value })}
+                        >
+                          <option value="">Select person</option>
+                          {editOwnerOptions.map((owner) => (
+                            <option key={owner} value={owner}>
+                              {owner}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Internal hours spent (optional)</label>
+                        <input
+                          style={inputStyle}
+                          inputMode="decimal"
+                          value={editRow.internal_hours}
+                          onChange={(e) => setEditRow({ ...editRow, internal_hours: e.target.value })}
+                          placeholder="For example 6"
+                        />
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Cost to the business (optional)</label>
+                        <input
+                          style={inputStyle}
+                          inputMode="decimal"
+                          value={editRow.cost_amount}
+                          onChange={(e) => setEditRow({ ...editRow, cost_amount: e.target.value })}
+                          placeholder="Rework, scrap or supplier recharge"
+                        />
+                      </div>
+                    </>
+                  ) : null}
 
                   <div style={{ gridColumn: "1 / -1", ...ncrHintStyle }}>
                     {isClosed
@@ -4563,8 +4824,27 @@ function NcrCapaPageContent() {
                     />
                   </div>
 
+                  {ncrExtrasReady ? (
+                    <div>
+                      <label style={labelStyle}>Supplier (if applicable)</label>
+                      <input
+                        style={inputStyle}
+                        list="ncr-suppliers"
+                        value={newNcr.supplier}
+                        onChange={(e) => setNewNcr({ ...newNcr, supplier: e.target.value })}
+                        placeholder="Start typing a supplier"
+                      />
+                      <datalist id="ncr-suppliers">
+                        {supplierOptions.map((name) => (
+                          <option key={name} value={name} />
+                        ))}
+                      </datalist>
+                      <div style={ncrHintStyle}>Typed once, then remembered, so supplier reports stay accurate.</div>
+                    </div>
+                  ) : null}
+
                   <div>
-                    <label style={labelStyle}>Owner</label>
+                    <label style={labelStyle}>Owner (a named person)</label>
                     <select
                       style={inputStyle}
                       value={newNcr.owner}
@@ -4636,6 +4916,16 @@ function NcrCapaPageContent() {
                       value={newNcr.due_date}
                       onChange={(e) => setNewNcr({ ...newNcr, due_date: e.target.value })}
                     />
+                    <div style={ncrHintStyle}>
+                      Suggested for {newNcr.severity} severity: {DUE_DAYS_BY_SEVERITY[newNcr.severity] || 60} days.{" "}
+                      <button
+                        type="button"
+                        style={{ background: "none", border: "none", padding: 0, color: "#005670", fontWeight: 700, cursor: "pointer" }}
+                        onClick={() => setNewNcr({ ...newNcr, due_date: suggestedDueDate(newNcr.severity) })}
+                      >
+                        Use {formatDate(suggestedDueDate(newNcr.severity))}
+                      </button>
+                    </div>
                   </div>
 
                   <div style={formSectionTitleStyle}>B. Containment Action</div>
@@ -4757,6 +5047,7 @@ function NcrCapaPageContent() {
                         due_date: "",
                         project: "",
                         source_type: "Internal",
+                        supplier: "",
                         root_cause_category: "",
                         root_cause_description: "",
                       });
@@ -5366,7 +5657,17 @@ function NcrCapaPageContent() {
                       )}
 
                       {activeLogTab === "NCR" ? (
-                        <div style={registerSimpleTextStyle}>{row.owner || "-"}</div>
+                        <div style={registerSimpleTextStyle}>
+                          {row.owner || "-"}
+                          {(row.status || "").trim().toLowerCase() !== "closed" && (!row.owner.trim() || /team/i.test(row.owner)) ? (
+                            <span
+                              title="Name one person so reminders reach someone"
+                              style={{ marginLeft: 6, background: "#FFF1CC", color: "#8A5A00", fontWeight: 700, fontSize: 11, padding: "1px 6px", borderRadius: 4, whiteSpace: "nowrap" }}
+                            >
+                              Owner needed
+                            </span>
+                          ) : null}
+                        </div>
                       ) : (
                         <div
                           style={{
