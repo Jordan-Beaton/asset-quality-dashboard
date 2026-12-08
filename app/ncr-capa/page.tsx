@@ -48,6 +48,8 @@ import { supabase } from "../../src/lib/supabase";
 import { useUrlFlag, useUrlState } from "../../src/lib/useUrlState";
 import { openFileUrl, saveBlobAsFile } from "../../src/lib/fileOpen";
 import { uploadContentType } from "../../src/lib/fileTypes";
+import NcrByOwner from "../../src/components/NcrByOwner";
+import { groupNcrsByOwner } from "../../src/lib/ncrOwnerView";
 
 export const dynamic = "force-dynamic";
 
@@ -996,6 +998,8 @@ function NcrCapaPageContent() {
     setSearchValue(value);
   }
   const [statusFilter, setStatusFilter] = useUrlState("status", "All");
+  const [ncrGroup, setNcrGroup] = useUrlState<"" | "owner">("group", "", ["", "owner"]);
+  const [chasingNcrOwner, setChasingNcrOwner] = useState("");
   const [listView, setListView] = useUrlState<NcrListView>("list", "", ["", "overdue", "week", "owner", "mine", "stale"]);
   const [severityFilter, setSeverityFilter] = useUrlState("severity", "All");
   const [sourceFilter, setSourceFilter] = useUrlState("source", "All");
@@ -1292,6 +1296,34 @@ function NcrCapaPageContent() {
       setChasing(false);
       await loadNcrHistory(record.id);
       void loadRegisterActivity();
+    }
+  }
+
+  // Emails one named owner a single reminder listing all of their overdue NCRs that have not been chased in the last 7 days.
+  async function chaseNcrOwner(ownerName: string) {
+    if (!requireEditPermission("Chasing owners")) return;
+    const group = ownerGroups.find((item) => item.owner === ownerName);
+    const count = group?.chasable.length ?? 0;
+    if (count === 0) {
+      alert("Nothing to chase: this person's overdue NCRs were all chased in the last 7 days.");
+      return;
+    }
+    if (!window.confirm(`Email ${ownerName} one reminder listing ${count} overdue NCR${count === 1 ? "" : "s"}?\n\n${group?.chasable.map((n) => n.number).join(", ")}`)) return;
+    setChasingNcrOwner(ownerName);
+    try {
+      const response = await fetch("/api/ncr-chase-owner", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ownerName }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string; ownerName?: string; count?: number };
+      if (!response.ok) alert(result.error || "The reminder could not be sent.");
+      else setMessage(`Reminder emailed to ${result.ownerName || ownerName} about ${result.count ?? count} NCR${(result.count ?? count) === 1 ? "" : "s"}.`);
+    } catch {
+      alert("The reminder could not be sent. Check your connection and try again.");
+    } finally {
+      setChasingNcrOwner("");
+      await loadRegisterActivity();
     }
   }
 
@@ -1824,6 +1856,17 @@ function NcrCapaPageContent() {
     activityByNcr,
     activityReady,
   ]);
+
+  const ownerGroups = useMemo(
+    () =>
+      groupNcrsByOwner(
+        filteredRows
+          .filter((row) => row.type === "NCR")
+          .map((row) => ({ id: row.id, number: row.number, title: row.title, severity: getSeverityDisplay(row.severity), owner: row.owner, status: row.status, due_date: row.due_date })),
+        lastChaseByNcr
+      ),
+    [filteredRows, lastChaseByNcr]
+  );
 
   function clearFilters() {
     setSearch("");
@@ -5909,6 +5952,19 @@ function NcrCapaPageContent() {
 
           {activeLogTab === "NCR" ? (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "0 0 10px" }}>
+              <div role="group" aria-label="Register layout" style={{ display: "inline-flex", border: "1px solid #D0D0CE", borderRadius: 999, overflow: "hidden", marginRight: 6 }}>
+                {([["", "List"], ["owner", "By owner"]] as const).map(([key, label]) => (
+                  <button
+                    key={key || "list"}
+                    type="button"
+                    aria-pressed={ncrGroup === key}
+                    onClick={() => setNcrGroup(key)}
+                    style={{ border: "none", background: ncrGroup === key ? "#005670" : "#FFFFFF", color: ncrGroup === key ? "#FFFFFF" : "#000000", padding: "6px 14px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               {NCR_LIST_VIEWS.filter((view) => view.key !== "stale" || activityReady).map((view) => {
                 const active = listView === view.key;
                 return (
@@ -5956,7 +6012,19 @@ function NcrCapaPageContent() {
             })()}
           </div>
 
-          {loading ? (
+          {activeLogTab === "NCR" && ncrGroup === "owner" && !loading ? (
+            <NcrByOwner
+              groups={ownerGroups}
+              canEdit={canEditNcr}
+              chaseReady={activityReady}
+              chasingOwner={chasingNcrOwner}
+              onChase={(ownerName) => void chaseNcrOwner(ownerName)}
+              onOpenNcr={(id) => {
+                const row = filteredRows.find((item) => item.id === id && item.type === "NCR");
+                if (row) selectRowAndScroll(row);
+              }}
+            />
+          ) : loading ? (
             <div style={emptyBoardStyle}>Loading NCR records...</div>
           ) : filteredRows.length === 0 ? (
             <div style={emptyBoardStyle}>No matching records found.</div>

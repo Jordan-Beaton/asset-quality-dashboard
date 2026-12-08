@@ -97,26 +97,18 @@ function SectionDashboard() {
     <>
       <div style={eyebrow}>Getting Started</div>
       <h2 style={h2Style}>Dashboard</h2>
-      <div style={mockPanel}>
-        <div style={mockLabel}>Dashboard — click any card to jump to the matching list</div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {[
-            ["Remaining Audits", "6"], ["In Progress", "1"], ["Overdue", "2"], ["Completed", "14"],
-            ["Open Findings", "9"], ["Closed Findings", "31"], ["Major Findings", "3"],
-          ].map(([t, v]) => (
-            <div key={t} style={{ background: "#fff", border: `1px solid ${imsColours.border}`, borderRadius: 8, padding: "8px 12px", minWidth: 100 }}>
-              <div style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: imsColours.muted }}>{t}</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: imsColours.brand }}>{v}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-      <p style={pStyle}>The seven cards are clickable. <strong>Remaining Audits</strong> (audits with status Planned), <strong>In Progress</strong>, <strong>Overdue</strong> and <strong>Completed</strong> take you to the Audit Programme filtered to that status. <strong>Open Findings</strong> and <strong>Closed Findings</strong> take you to the Findings tab. <strong>Major Findings</strong> takes you to the Audit Programme showing only audits that have at least one Major finding.</p>
-      <h3 style={h3Style}>The year planner</h3>
-      <p style={pStyle}>The top of the Dashboard reads the programme as a plan against reality. A plain sentence says how many of this year&apos;s audits have been held, how many are overdue, how many are still to do this month and how many have no month yet. Under it, a month-by-month grid shows every audit: dashed is still to do, blue is held, amber is held but still marked overdue, and red is overdue. Select an audit to open it. <strong>Needs a decision</strong> lists only the audits where something has to change: <strong>Mark complete</strong> for an audit that was held (its date has passed and findings are recorded) but is still marked Overdue, and a month picker to <strong>Reschedule</strong> an overdue audit or <strong>Schedule</strong> one with no month. <strong>Who is leading what</strong> and <strong>By audit type</strong> show how much of the year has been held.</p>
-      <h3 style={h3Style}>Findings by Audit Type</h3>
-      <p style={pStyle}>A bar for Internal, External and Supplier audits showing open findings (amber) and closed findings (teal). Click a coloured segment to open the Findings tab already filtered to that audit type.</p>
-      <h3 style={h3Style}>Top 5 Problem Audits / Areas</h3>
+      <p style={pStyle}>The Dashboard fits on about one screen. A plain sentence at the top says how many of this year&apos;s audits have been held, how many are overdue, how many are still to do this month, how many have no month yet, and how many findings are open and overdue. Under it are four equal numbers (click one to open the matching list), then four panels of equal size. Each panel shows the top few items, with a link to the rest.</p>
+      <h3 style={h3Style}>The four numbers</h3>
+      <p style={pStyle}><strong>Audits held</strong> opens the programme filtered to Completed. <strong>Audits overdue or to update</strong> opens the Overdue audits. <strong>Findings overdue</strong> opens the open findings. <strong>Major findings open</strong> opens the audits that have a Major finding.</p>
+      <h3 style={h3Style}>The year by month</h3>
+      <p style={pStyle}>One column per month of this year, stacked by what happened: blue is held, amber is held but still marked overdue, red is overdue, dashed is still to do. The number above each column is how many audits were planned that month. Audits carried over to next year are counted underneath.</p>
+      <h3 style={h3Style}>Needs a decision</h3>
+      <p style={pStyle}>Only audits where something has to change. <strong>Mark complete</strong> appears for an audit that was held (its date has passed and findings are recorded) but is still marked Overdue. For an overdue audit, or one with no month, pick a month to schedule it. The list also offers next year&apos;s months, so you can <strong>carry an audit over</strong> to next year: it leaves this year&apos;s totals and is counted as carried over. <strong>Remove</strong> sets the audit to Cancelled, which leaves it out of the totals; you can set its status back later. Nothing happens until you confirm.</p>
+      <h3 style={h3Style}>Late findings by owner</h3>
+      <p style={pStyle}>The people with overdue findings, how many, and the worst delay. <strong>Chase</strong> emails that person once, listing all their overdue findings. At most once every 7 days, with no escalation and no automatic repeat. The link underneath opens the full findings board.</p>
+      <h3 style={h3Style}>Findings by audit type</h3>
+      <p style={pStyle}>A bar for Internal, External and Supplier audits showing open findings (amber) and closed findings (teal).</p>
+      <h3 style={h3Style}>Top 5 problem audits and areas</h3>
       <p style={pStyle}>Groups audits that share the same title and lists the five with the most findings, with each area&apos;s <strong>Risk</strong> score and <strong>Frequency Outcome</strong> (Reduce, Maintain or Increase). How the score works is explained in <strong>The Audit Programme</strong>.</p>
     </>
   );
