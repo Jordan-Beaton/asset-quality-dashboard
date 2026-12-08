@@ -29,6 +29,7 @@ import {
 } from "docx";
 import { ModuleSectionHeader } from "../../src/components/ModuleSectionHeader";
 import { QualityKpiCard } from "../../src/components/QualityKpiCard";
+import AuditYearPlanner from "../../src/components/AuditYearPlanner";
 import { QualityPageHero } from "../../src/components/QualityPageHero";
 import { useImsPermissions } from "../../src/components/ImsPermissions";
 import { ImsButton, ImsFilterPanel } from "../../src/components/ImsPrimitives";
@@ -1485,6 +1486,10 @@ function AuditsPageContent() {
     }, {});
   }, [audits, findings, findingRepeatCountByKey]);
 
+  // An audit with no findings has nothing to score, so it shows a dash instead of a score of 1.
+  const riskShown = (audit: AuditRecord) =>
+    audit.findings.major + audit.findings.minor + audit.findings.ofi + audit.findings.obs === 0 ? "-" : auditRiskById[audit.id]?.riskScore ?? 1;
+
   const riskAreaReview = useMemo(() => {
     const grouped = new Map<
       string,
@@ -1724,7 +1729,7 @@ function AuditsPageContent() {
         heading: "Outcome",
         rows: [
           { label: "Frequency outcome", value: risk?.frequency || "Maintain" },
-          { label: "Risk score", value: String(risk?.riskScore ?? 1) },
+          { label: "Risk score", value: audit.findings.major + audit.findings.minor + audit.findings.ofi + audit.findings.obs === 0 ? "-" : String(risk?.riskScore ?? 1) },
           { label: "Repeat findings", value: String(risk?.repeatFindings ?? 0) },
           {
             label: "Closure",
@@ -1984,6 +1989,42 @@ function AuditsPageContent() {
     await loadAudits(false);
     setMessage(`${selectedAudit.audit_number} updated successfully.`);
     return true;
+  }
+
+  // Year planner actions: change one audit's status or month straight from the dashboard.
+  async function planMarkComplete(auditId: string) {
+    if (!requireEditPermission("Completing audits")) return;
+    const audit = audits.find((item) => item.id === auditId);
+    if (!audit) return;
+    if (!window.confirm(`Mark ${audit.audit_number} ${audit.title} as Completed?`)) return;
+    const { error } = await supabase.from("audits").update({ status: "Completed" }).eq("id", auditId);
+    if (error) {
+      setMessage(`Could not update ${audit.audit_number}: ${error.message}`);
+      return;
+    }
+    await loadAudits(false);
+    setMessage(`${audit.audit_number} marked Completed.`);
+  }
+
+  async function planSetMonth(auditId: string, month: string) {
+    if (!requireEditPermission("Scheduling audits")) return;
+    const audit = audits.find((item) => item.id === auditId);
+    if (!audit || !month) return;
+    const update: Record<string, string> = { audit_month: month };
+    // An audit that was overdue with nothing to show it happened goes back to Planned once it has a new month.
+    if (audit.status === "Overdue" && !audit.audit_date) update.status = "Planned";
+    const { error } = await supabase.from("audits").update(update).eq("id", auditId);
+    if (error) {
+      setMessage(`Could not schedule ${audit.audit_number}: ${error.message}`);
+      return;
+    }
+    await loadAudits(false);
+    setMessage(`${audit.audit_number} scheduled for ${formatMonth(month)}.`);
+  }
+
+  function planOpenAudit(auditId: string) {
+    setSelectedAuditId(auditId);
+    switchAuditWorkspaceView("programme");
   }
 
   async function saveAuditChanges() {
@@ -4149,7 +4190,7 @@ function AuditsPageContent() {
                   String(audit.findings.major),
                   String(audit.findings.minor),
                   String(audit.findings.ofi + audit.findings.obs),
-                  String(auditRiskById[audit.id]?.riskScore ?? 1),
+                  String(riskShown(audit)),
                   auditRiskById[audit.id]?.frequency || "Maintain",
                   getEffectiveAuditStatus(audit),
                 ]),
@@ -4319,7 +4360,7 @@ function AuditsPageContent() {
           { header: "Minor", width: 8, value: (audit) => audit.findings.minor },
           { header: "OFI", width: 8, value: (audit) => audit.findings.ofi },
           { header: "OBS", width: 8, value: (audit) => audit.findings.obs },
-          { header: "Risk Score", width: 11, value: (audit) => auditRiskById[audit.id]?.riskScore ?? 1 },
+          { header: "Risk Score", width: 11, value: (audit) => riskShown(audit) },
           { header: "Frequency Outcome", width: 18, value: (audit) => auditRiskById[audit.id]?.frequency || "Maintain" },
           { header: "Status", width: 14, value: (audit) => getEffectiveAuditStatus(audit) },
         ],
@@ -4441,7 +4482,7 @@ function AuditsPageContent() {
           audit.findings.major,
           audit.findings.minor,
           audit.findings.ofi + audit.findings.obs,
-          auditRiskById[audit.id]?.riskScore ?? 1,
+          riskShown(audit),
           auditRiskById[audit.id]?.frequency || "Maintain",
           getEffectiveAuditStatus(audit),
         ]),
@@ -4543,6 +4584,24 @@ function AuditsPageContent() {
 
       {activeView === "dashboard" ? (
         <>
+        <AuditYearPlanner
+          audits={audits.map((audit) => ({
+            id: audit.id,
+            audit_number: audit.audit_number,
+            title: audit.title,
+            audit_type: audit.audit_type,
+            lead_auditor: audit.lead_auditor,
+            audit_date: audit.audit_date,
+            audit_month: audit.audit_month,
+            status: getEffectiveAuditStatus(audit),
+            findingsTotal: audit.findings.major + audit.findings.minor + audit.findings.ofi + audit.findings.obs,
+          }))}
+          year={new Date().getFullYear()}
+          canEdit={canEditAudit}
+          onOpen={planOpenAudit}
+          onMarkComplete={(id) => void planMarkComplete(id)}
+          onSetMonth={(id, month) => void planSetMonth(id, month)}
+        />
         <section className="quality-kpi-grid" style={statsGridStyle}>
           <QualityKpiCard
             title="Remaining Audits"
@@ -5291,7 +5350,7 @@ function AuditsPageContent() {
                     <div style={programmeFindingsStyle}>{audit.findings.major}</div>
                     <div style={programmeFindingsStyle}>{audit.findings.minor}</div>
                     <div style={programmeFindingsStyle}>{audit.findings.ofi + audit.findings.obs}</div>
-                    <div style={programmeRiskCellStyle}>{auditRiskById[audit.id]?.riskScore ?? 1}</div>
+                    <div style={programmeRiskCellStyle}>{riskShown(audit)}</div>
                     <div>
                       <StatusPill
                         label={auditRiskById[audit.id]?.frequency || "Maintain"}
@@ -5865,7 +5924,7 @@ function AuditsPageContent() {
                 <div style={detailSectionStyle}>
                   <ModuleSectionHeader title="Outcome" />
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "10px" }}>
-                    <MiniStat label="Risk score" value={auditRiskById[selectedAudit.id]?.riskScore ?? 1} tone="#005670" bg="#ECECE7" />
+                    <MiniStat label="Risk score" value={riskShown(selectedAudit)} tone="#005670" bg="#ECECE7" />
                     <MiniStat label="Repeat findings" value={auditRiskById[selectedAudit.id]?.repeatFindings ?? 0} tone="#000000" bg="#ECECE7" />
                     <MiniStat label="Open findings" value={auditWorkbench.openRows.length} tone={auditWorkbench.openRows.length > 0 ? "#F93822" : "#005670"} bg="#ECECE7" />
                     <MiniStat label="Closed findings" value={auditWorkbench.closedRows.length} tone="#005670" bg="#ECECE7" />
@@ -6342,7 +6401,7 @@ function AuditsPageContent() {
                             <div style={programmeFindingsStyle}>{audit.findings.major}</div>
                             <div style={programmeFindingsStyle}>{audit.findings.minor}</div>
                             <div style={programmeFindingsStyle}>{audit.findings.ofi + audit.findings.obs}</div>
-                            <div style={programmeRiskCellStyle}>{auditRiskById[audit.id]?.riskScore ?? 1}</div>
+                            <div style={programmeRiskCellStyle}>{riskShown(audit)}</div>
                             <div>
                               <span style={getFrequencyBadgeStyle(auditRiskById[audit.id]?.frequency || "Maintain")}>
                                 {auditRiskById[audit.id]?.frequency || "Maintain"}
@@ -6679,7 +6738,7 @@ function MiniStat({
   bg,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   tone: string;
   bg: string;
 }) {
