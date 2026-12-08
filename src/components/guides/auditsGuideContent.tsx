@@ -167,6 +167,7 @@ function SectionProgramme() {
       <div style={eyebrow}>Audit Programme</div>
       <h2 style={h2Style}>The Audit Programme</h2>
       <p style={pStyle}>The <strong>Audit Programme</strong> tab is the main working view. It lists every audit with its schedule, finding counts and risk outcome.</p>
+      <p style={pStyle}><strong>Programme year</strong> (above the tabs) chooses which year&apos;s audits you see; the Programme tab also offers <strong>All years</strong>. <strong>Cancelled</strong> audits are hidden unless you press <strong>Show Cancelled</strong>. When an audit that has not been held yet is moved to another year, its number is changed to match (INT-26-002 moved to 2027 becomes INT-27-001, numbered in date order). An audit that has been held, or already has findings, linked actions or documents, keeps its number so nothing that refers to it breaks, and the message at the top says so.</p>
       <div style={mockPanel}>
         <div style={mockLabel}>Audit Programme</div>
         <table style={imsTableStyle}>

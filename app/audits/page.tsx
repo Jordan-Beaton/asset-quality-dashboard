@@ -30,6 +30,7 @@ import {
 import { ModuleSectionHeader } from "../../src/components/ModuleSectionHeader";
 import { QualityKpiCard } from "../../src/components/QualityKpiCard";
 import AuditDashboard from "../../src/components/AuditDashboard";
+import { auditInYear, planRenumber, programmeYears, type AuditLinks, type NumberingAudit } from "../../src/lib/auditNumbering";
 import AuditFindingsBoard from "../../src/components/AuditFindingsBoard";
 import { QualityPageHero } from "../../src/components/QualityPageHero";
 import { useImsPermissions } from "../../src/components/ImsPermissions";
@@ -691,6 +692,9 @@ function AuditsPageContent() {
   const [statusFilter, setStatusFilter] = useUrlState<AuditStatus | "All">("status", "All", AUDIT_STATUS_FILTER_VALUES);
   const [typeFilter, setTypeFilter] = useUrlState<AuditType | "All">("type", "All", AUDIT_TYPE_FILTER_VALUES);
   const [monthFilter, setMonthFilter] = useUrlState("month", "All");
+  // The programme year on show ("All" shows every year) and whether cancelled audits are listed.
+  const [yearParam, setYearParam] = useUrlState("year", String(new Date().getFullYear()));
+  const [showCancelled, setShowCancelled] = useUrlFlag("cancelled", false);
   const [sortKey, setSortKey] = useUrlState<SortKey>("sort", "audit_month", SORT_KEY_VALUES);
   const [sortAsc, setSortAsc] = useUrlFlag("asc", true);
   const [auditQuickFilter, setAuditQuickFilter] = useUrlState<"" | "Major">("quick", "", ["", "Major"]);
@@ -997,9 +1001,17 @@ function AuditsPageContent() {
     }
   }, [isOpenFindingsView, isClosedFindingsView, linkedView]);
 
+  const programmeYear = yearParam === "All" ? null : Number(yearParam) || new Date().getFullYear();
+  const yearChoices = useMemo(() => programmeYears(audits, new Date().getFullYear()), [audits]);
+  const auditsInScope = useMemo(() => (programmeYear === null ? audits : audits.filter((audit) => auditInYear(audit, programmeYear))), [audits, programmeYear]);
+  const hiddenCancelledCount = useMemo(
+    () => (showCancelled || statusFilter === "Cancelled" ? 0 : auditsInScope.filter((audit) => getEffectiveAuditStatus(audit) === "Cancelled").length),
+    [auditsInScope, showCancelled, statusFilter]
+  );
+
   const monthOptions = useMemo(() => {
-    return Array.from(new Set(audits.map((audit) => audit.audit_month))).sort();
-  }, [audits]);
+    return Array.from(new Set(auditsInScope.map((audit) => audit.audit_month))).sort();
+  }, [auditsInScope]);
 
   useEffect(() => {
     if (form.audit_date) {
@@ -1372,6 +1384,26 @@ function AuditsPageContent() {
     [auditFiles, selectedAuditId]
   );
 
+  // A quick local preview for the Programme tab; the real renumbering re-reads everything (findings, actions, documents) first.
+  const renumberPreview = useMemo(
+    () =>
+      planRenumber(
+        audits.map((audit) => ({ id: audit.id, audit_number: audit.audit_number, audit_date: audit.audit_date, audit_month: audit.audit_month, status: audit.status })),
+        Object.fromEntries(
+          audits.map((audit) => [
+            audit.id,
+            {
+              findings: audit.findings.major + audit.findings.minor + audit.findings.ofi + audit.findings.obs,
+              actions: 0,
+              files: auditFiles.filter((file) => file.audit_id === audit.id).length,
+              linked: audit.linked_ncrs.length + audit.linked_actions.length,
+            },
+          ])
+        )
+      ),
+    [auditFiles, audits]
+  );
+
   const filteredAudits = useMemo(() => {
     const lower = search.trim().toLowerCase();
 
@@ -1392,6 +1424,9 @@ function AuditsPageContent() {
       const matchesStatus = statusFilter === "All" || effectiveStatus === statusFilter;
       const matchesType = typeFilter === "All" || audit.audit_type === typeFilter;
       const matchesMonth = monthFilter === "All" || audit.audit_month === monthFilter;
+      const matchesYear = programmeYear === null || auditInYear(audit, programmeYear);
+      // Cancelled audits stay out of the way unless asked for (by the toggle, or by choosing the Cancelled status).
+      const matchesCancelled = showCancelled || statusFilter === "Cancelled" || effectiveStatus !== "Cancelled";
       const matchesQuickFilter = auditQuickFilter !== "Major" || audit.findings.major > 0;
       const scopedFindings = findings.filter((finding) => finding.audit_id === audit.id);
       const hasFindingStatusFilter = linkedFindingStatus !== "All";
@@ -1409,6 +1444,8 @@ function AuditsPageContent() {
         matchesStatus &&
         matchesType &&
         matchesMonth &&
+        matchesYear &&
+        matchesCancelled &&
         matchesQuickFilter &&
         matchesLinkedFindingFilters
       );
@@ -1451,6 +1488,8 @@ function AuditsPageContent() {
     statusFilter,
     typeFilter,
     monthFilter,
+    programmeYear,
+    showCancelled,
     auditQuickFilter,
     linkedFindingStatus,
     linkedFindingCategory,
@@ -2054,8 +2093,10 @@ function AuditsPageContent() {
       return false;
     }
 
+    const scheduleChanged = nextMonth !== selectedAudit.audit_month;
+    const renumbered = scheduleChanged ? await renumberMovedAudits() : { moves: [], blocked: [] };
     await loadAudits(false);
-    setMessage(`${selectedAudit.audit_number} updated successfully.`);
+    setMessage(`${selectedAudit.audit_number} updated successfully.${renumberNote(renumbered)}`);
     return true;
   }
 
@@ -2112,6 +2153,65 @@ function AuditsPageContent() {
     }
   }
 
+  // Renumbers audits that have moved to another year (INT-26-002 scheduled for 2027 becomes INT-27-001), in date order.
+  // It reads fresh rows and checks everything that could refer to an audit, so one with findings, linked actions, linked NCRs,
+  // uploaded documents, or that has been held keeps its number. Returns what happened, for the status line.
+  async function renumberMovedAudits(): Promise<{ moves: Array<{ from: string; to: string }>; blocked: Array<{ number: string; reason: string }>; error?: string }> {
+    const [auditRes, findingRes, fileRes, actionRes] = await Promise.all([
+      supabase.from("audits").select("id,audit_number,audit_date,audit_month,status,linked_ncrs,linked_actions"),
+      supabase.from("audit_findings").select("audit_id"),
+      supabase.from("audit_files").select("audit_id"),
+      supabase.from("actions").select("linked_audit_number").not("linked_audit_number", "is", null),
+    ]);
+    if (auditRes.error) return { moves: [], blocked: [], error: auditRes.error.message };
+    const rows = (auditRes.data || []) as Array<{ id: string; audit_number: string; audit_date: string | null; audit_month: string | null; status: string | null; linked_ncrs: unknown; linked_actions: unknown }>;
+    const count = (list: Array<{ audit_id: string }> | null) => {
+      const map = new Map<string, number>();
+      for (const row of list || []) map.set(row.audit_id, (map.get(row.audit_id) || 0) + 1);
+      return map;
+    };
+    const findingCounts = count((findingRes.data || []) as Array<{ audit_id: string }>);
+    const fileCounts = count((fileRes.data || []) as Array<{ audit_id: string }>);
+    const actionCounts = new Map<string, number>();
+    for (const row of (actionRes.data || []) as Array<{ linked_audit_number: string | null }>) {
+      if (row.linked_audit_number) actionCounts.set(row.linked_audit_number, (actionCounts.get(row.linked_audit_number) || 0) + 1);
+    }
+    const hasItems = (value: unknown) => Array.isArray(value) && value.length > 0;
+    const links: Record<string, AuditLinks> = {};
+    const numbering: NumberingAudit[] = rows.map((row) => {
+      links[row.id] = {
+        findings: findingCounts.get(row.id) || 0,
+        actions: actionCounts.get(row.audit_number) || 0,
+        files: fileCounts.get(row.id) || 0,
+        linked: hasItems(row.linked_ncrs) || hasItems(row.linked_actions) ? 1 : 0,
+      };
+      return { id: row.id, audit_number: row.audit_number, audit_date: row.audit_date, audit_month: row.audit_month, status: row.status || "Planned" };
+    });
+    const plan = planRenumber(numbering, links);
+    const done: Array<{ from: string; to: string }> = [];
+    for (const move of plan.moves) {
+      const { error } = await supabase.from("audits").update({ audit_number: move.to }).eq("id", move.id);
+      if (error) return { moves: done, blocked: [], error: `${move.from}: ${error.message}` };
+      done.push({ from: move.from, to: move.to });
+    }
+    return { moves: done, blocked: plan.blocked.map((b) => ({ number: b.number, reason: b.reason })) };
+  }
+
+  function renumberNote(result: Awaited<ReturnType<typeof renumberMovedAudits>>) {
+    const parts: string[] = [];
+    if (result.moves.length) parts.push(result.moves.map((m) => `${m.from} is now ${m.to}`).join(", "));
+    if (result.blocked.length) parts.push(result.blocked.map((b) => `${b.number} keeps its number because ${b.reason}`).join("; "));
+    if (result.error) parts.push(`Renumbering stopped: ${result.error}`);
+    return parts.length ? ` ${parts.join(". ")}.` : "";
+  }
+
+  async function tidyAuditNumbers() {
+    if (!requireEditPermission("Renumbering audits")) return;
+    const result = await renumberMovedAudits();
+    await loadAudits(false);
+    setMessage(renumberNote(result).trim() || "Every audit number already matches its year.");
+  }
+
   // Year planner actions: change one audit's status or month straight from the dashboard.
   async function planMarkComplete(auditId: string) {
     if (!requireEditPermission("Completing audits")) return;
@@ -2139,8 +2239,9 @@ function AuditsPageContent() {
       setMessage(`Could not schedule ${audit.audit_number}: ${error.message}`);
       return;
     }
+    const renumbered = await renumberMovedAudits();
     await loadAudits(false);
-    setMessage(`${audit.audit_number} ${month.startsWith(`${new Date().getFullYear() + 1}-`) ? "carried over to" : "scheduled for"} ${formatMonth(month)}.`);
+    setMessage(`${audit.audit_number} ${month.startsWith(`${new Date().getFullYear() + 1}-`) ? "carried over to" : "scheduled for"} ${formatMonth(month)}.${renumberNote(renumbered)}`);
   }
 
   // Takes an audit out of the programme by setting it to Cancelled (it then drops out of the totals). Its status can be changed back later.
@@ -4461,6 +4562,7 @@ function AuditsPageContent() {
     setStatusFilter("All");
     setTypeFilter("All");
     setMonthFilter("All");
+    setShowCancelled(false);
     setAuditQuickFilter("");
     if (linkedFindingStatus !== "All" || linkedFindingCategory !== "All" || linkedSearch) {
       // These come from the address (a link from a dashboard or another page), so the address is cleared too.
@@ -4718,6 +4820,19 @@ function AuditsPageContent() {
         ))}
       </nav>
 
+      {activeView === "dashboard" || activeView === "programme" ? (
+        <div style={yearBarStyle}>
+          <label style={yearLabelStyle} htmlFor="audit-programme-year">Programme year</label>
+          <select id="audit-programme-year" value={yearParam} onChange={(event) => { setYearParam(event.target.value); setMonthFilter("All"); }} style={{ ...inputStyle, width: "auto", minWidth: "130px" }}>
+            {yearChoices.map((year) => <option key={year} value={String(year)}>{year}</option>)}
+            {activeView === "programme" ? <option value="All">All years</option> : null}
+          </select>
+          <span style={{ color: "#53565A", fontSize: "12px", fontWeight: 700 }}>
+            {activeView === "programme" ? "Findings views always show every year, so an overdue finding is never hidden." : "The dashboard follows this year."}
+          </span>
+        </div>
+      ) : null}
+
       {activeView === "dashboard" && message === "Loading audits..." ? (
         <p style={{ margin: "0 0 14px", color: "#53565A" }}>Loading the programme...</p>
       ) : null}
@@ -4735,7 +4850,7 @@ function AuditsPageContent() {
             status: getEffectiveAuditStatus(audit),
             findingsTotal: audit.findings.major + audit.findings.minor + audit.findings.ofi + audit.findings.obs,
           }))}
-          year={new Date().getFullYear()}
+          year={programmeYear ?? new Date().getFullYear()}
           canEdit={canEditAudit}
           openFindings={openFindings.map((finding) => ({
             id: finding.id,
@@ -5285,6 +5400,13 @@ function AuditsPageContent() {
             actions={
               <>
                 <ImsButton variant="secondary" onClick={clearProgrammeFilters}>Clear Filters</ImsButton>
+                <ImsButton
+                  variant={showCancelled ? "primary" : "secondary"}
+                  onClick={() => setShowCancelled((current) => !current)}
+                  title={showCancelled ? "Cancelled audits are showing. Press to hide them." : "Cancelled audits are hidden. Press to show them."}
+                >
+                  {showCancelled ? "Hide Cancelled" : `Show Cancelled${hiddenCancelledCount ? ` (${hiddenCancelledCount})` : ""}`}
+                </ImsButton>
                 <ImsButton variant="primary" onClick={generateProgrammePdf} disabled={filteredAudits.length === 0} title="Create a PDF of the audits currently shown">Export PDF</ImsButton>
                 <ImsButton variant="secondary" onClick={() => void exportProgrammeExcel()} disabled={filteredAudits.length === 0} title="Download an Excel workbook of the audits currently shown">Export Excel</ImsButton>
               </>
@@ -5339,7 +5461,13 @@ function AuditsPageContent() {
           </div>
 
           <div style={programmeInfoStyle}>
-            <span>Showing <strong>{filteredAudits.length}</strong> of <strong>{audits.length}</strong> audits</span>
+            <span>Showing <strong>{filteredAudits.length}</strong> of <strong>{auditsInScope.length}</strong> audits{programmeYear === null ? " (all years)" : ` in ${programmeYear}`}{hiddenCancelledCount ? ` · ${hiddenCancelledCount} cancelled hidden` : ""}</span>
+            {renumberPreview.moves.length ? (
+              <span style={renumberNoticeStyle}>
+                {renumberPreview.moves.length} audit{renumberPreview.moves.length === 1 ? " sits" : "s sit"} in a different year from {renumberPreview.moves.length === 1 ? "its" : "their"} number (e.g. {renumberPreview.moves[0].from} would become {renumberPreview.moves[0].to}).
+                <ImsButton variant="primary" onClick={() => void tidyAuditNumbers()} disabled={!canEditAudit}>Renumber {renumberPreview.moves.length === 1 ? "it" : "them"}</ImsButton>
+              </span>
+            ) : null}
           </div>
 
           <div ref={programmeSectionRef} tabIndex={-1} className="ims-register-shell" style={programmeTableWrapStyle}>
@@ -7782,6 +7910,10 @@ const sortChipStyle: CSSProperties = {
   fontSize: "12px",
   cursor: "pointer",
 };
+
+const yearBarStyle: React.CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px", margin: "0 0 14px" };
+const yearLabelStyle: React.CSSProperties = { fontSize: "12px", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase", color: "#005670" };
+const renumberNoticeStyle: React.CSSProperties = { display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "10px", marginLeft: "12px", padding: "6px 10px", borderRadius: "10px", background: "#FFF1CC", color: "#8A5A00", fontWeight: 800, fontSize: "12px" };
 
 const programmeInfoStyle: CSSProperties = {
   display: "flex",
