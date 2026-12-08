@@ -445,7 +445,8 @@ export default function HseObservationsPage() {
     if ("status" in payload) {
       const nowClosed = isClosed(payload.status);
       const wasClosed = isClosed(selectedRecord.status);
-      if (nowClosed && !wasClosed) {
+      // Also fills the stamp on an already-closed record that has none, so any later save repairs it.
+      if (nowClosed && (!wasClosed || !selectedRecord.closed_at || !selectedRecord.closed_by)) {
         let who = "";
         try {
           const { data: userData } = await supabase.auth.getUser();
@@ -457,8 +458,9 @@ export default function HseObservationsPage() {
         } catch {
           who = "";
         }
-        stamp.closed_by = who || null;
-        stamp.closed_at = new Date().toISOString();
+        // A fresh close stamps both; a repair only fills what is missing and never overwrites what is there.
+        if (!wasClosed || !selectedRecord.closed_by) stamp.closed_by = who || selectedRecord.closed_by || null;
+        if (!wasClosed || !selectedRecord.closed_at) stamp.closed_at = new Date().toISOString();
       } else if (!nowClosed && wasClosed) {
         stamp.closed_by = null;
         stamp.closed_at = null;
