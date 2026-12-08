@@ -4718,7 +4718,11 @@ function AuditsPageContent() {
         ))}
       </nav>
 
-      {activeView === "dashboard" ? (
+      {activeView === "dashboard" && message === "Loading audits..." ? (
+        <p style={{ margin: "0 0 14px", color: "#53565A" }}>Loading the programme...</p>
+      ) : null}
+
+      {activeView === "dashboard" && message !== "Loading audits..." ? (
         <AuditDashboard
           audits={audits.map((audit) => ({
             id: audit.id,
