@@ -90,8 +90,9 @@ ${row("Position", escapeHtml(pastDueText), true, late !== null && late > 0 ? "#F
 <p style="margin:18px 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#000000;">What we need from you</p>
 <ul style="margin:0 0 6px;padding-left:20px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#53565A;">
 <li>Add the root cause and corrective action, or</li><li>Give a new due date with a reason, or</li><li>Close it if the work is complete and evidenced.</li></ul>
-<table cellpadding="0" cellspacing="0" role="presentation" style="margin-top:22px;"><tr><td style="background:#005670;border-radius:10px;">
-<a href="${escapeHtml(input.itemUrl)}" style="display:inline-block;padding:13px 28px;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;text-decoration:none;">Open ${escapeHtml(input.ncrNumber)} in the IMS</a></td></tr></table>
+<table cellpadding="0" cellspacing="0" role="presentation" style="margin-top:22px;"><tr><td bgcolor="#005670" style="background:#005670;border-radius:10px;">
+<a href="${escapeHtml(input.itemUrl)}" target="_blank" style="display:inline-block;padding:14px 30px;background:#005670;border-radius:10px;color:#FFFFFF !important;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;text-decoration:none;"><span style="color:#FFFFFF;">Open ${escapeHtml(input.ncrNumber)} in the IMS</span></a></td></tr></table>
+<p style="margin:14px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#53565A;">If the button does not work, copy this link into your browser:<br /><a href="${escapeHtml(input.itemUrl)}" style="color:#005670;word-break:break-all;">${escapeHtml(input.itemUrl)}</a></p>
 </td></tr>
 <tr><td style="background-color:#ECECE7;border:1px solid #D0D0CE;border-top:none;border-radius:0 0 14px 14px;padding:16px 32px;text-align:center;">
 <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.6;color:#53565A;">Sent by ${escapeHtml(input.chaserName || "the Quality team")} from the Enshore IMS. This reminder is logged on the NCR. Reply to this email if you need help.</p></td></tr>

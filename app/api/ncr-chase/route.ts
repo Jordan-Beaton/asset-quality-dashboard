@@ -3,6 +3,7 @@ import { Resend } from "resend";
 import { getServiceClient, getSignedInEmail } from "../../../src/lib/requireAdmin";
 import { buildChaseEmail, nextChaseAllowed, CHASE_GAP_DAYS } from "../../../src/lib/ncrChase";
 import { writeNotification } from "../../../src/lib/notifications";
+import { getSiteOrigin } from "../../../src/lib/inviteLinks";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +75,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
+    const siteUrl = getSiteOrigin(req);
+    if (!siteUrl) return NextResponse.json({ error: "The site address is not configured, so the email link cannot be built." }, { status: 500 });
     const itemPath = `/ncr-capa?view=register&selected=${encodeURIComponent(ncrId)}`;
     const email = buildChaseEmail({
       ncrNumber: clean(ncr.ncr_number) || "NCR",
