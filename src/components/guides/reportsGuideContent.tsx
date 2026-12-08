@@ -432,48 +432,22 @@ function SectionQualityDash() {
           </div>
           <div style={{ flex: 1, minWidth: 220 }}>
             <div style={tileGrid}>
-              <Tile title="Critical pressure" value="n" accent={imsColours.danger} />
-              <Tile title="Open workload" value="n" accent={imsColours.brandAccent} />
-              <Tile title="This month audits" value="n" accent={imsColours.muted} />
-              <Tile title="Reviews overdue" value="n" accent={imsColours.brand} />
+              <Tile title="Overdue NCRs" value="n" accent={imsColours.danger} />
+              <Tile title="Open Quality actions" value="n" accent={imsColours.brandAccent} />
+              <Tile title="Open audit findings" value="n" accent={imsColours.muted} />
+              <Tile title="HSEQ documents overdue" value="n" accent={imsColours.brand} />
             </div>
           </div>
         </div>
       </div>
-      <table style={imsTableStyle}>
-        <thead>
-          <tr>{["Tile", "What it counts", "Click through to"].map(h => <th key={h} style={imsTableHeadStyle}>{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td style={tdBold()}>Operational control score (circle)</td>
-            <td style={imsTableCellStyle}>A score out of 100 weighted from NCR closure (30%), audit finding closure (30%), MOC closure (20%) and Quality action pressure (20%). A control with no records for the year is left out rather than scored as zero. The circle is teal at 75 or above, amber from 50, and red below that.</td>
-            <td style={imsTableCellStyle}>Not clickable. It is a summary only.</td>
-          </tr>
-          <tr>
-            <td style={tdBold()}>Critical pressure</td>
-            <td style={imsTableCellStyle}>Overdue NCRs, overdue Quality actions, overdue HSEQ documents and expired temporary MOCs.</td>
-            <td style={imsTableCellStyle}>Actions &amp; Audits tab, <strong>Critical Pressure Items</strong></td>
-          </tr>
-          <tr>
-            <td style={tdBold()}>Open workload</td>
-            <td style={imsTableCellStyle}>Open NCRs, audit findings, MOCs and Quality actions.</td>
-            <td style={imsTableCellStyle}>Actions &amp; Audits tab, <strong>Open Workload Items</strong></td>
-          </tr>
-          <tr>
-            <td style={tdBold()}>This month audits</td>
-            <td style={imsTableCellStyle}>Audits planned this month, with how many are outstanding and complete.</td>
-            <td style={imsTableCellStyle}>Audits, filtered to this month</td>
-          </tr>
-          <tr>
-            <td style={tdBold()}>Reviews overdue</td>
-            <td style={imsTableCellStyle}>Controlled documents past their next review date.</td>
-            <td style={imsTableCellStyle}>Document Control, overdue reviews</td>
-          </tr>
-        </tbody>
-      </table>
       <p style={pStyle}>
-        Under the tiles, <strong>Management Focus</strong> lists six pressure points &mdash; <strong>Overdue NCRs</strong>, <strong>NCRs Due in 7 Days</strong>, <strong>Overdue Quality Actions</strong>, <strong>Document Reviews Overdue</strong>, <strong>Temporary MOCs Near Expiry</strong> and <strong>Expired Temporary MOCs</strong> &mdash; each linking to the matching filtered register (NCRs, Actions, Documents or MOC). <strong>Top Problem Areas</strong> ranks the audit areas with the most findings; tap one to open Audits searched for that area. The badge beside each (Reduce, Maintain or Increase) comes from the existing risk scoring.
+        The <strong>Overview</strong> opens with one sentence that says where Quality control stands and what is dragging it down most, for example how many NCRs are past due. Next to it is the <strong>Control score</strong> (out of 100, with its current target) and six tiles: <strong>Overdue NCRs</strong>, <strong>Open Quality actions</strong>, <strong>Open audit findings</strong>, <strong>HSEQ documents overdue</strong>, <strong>Audits this month</strong> and <strong>Temporary MOCs expired</strong>. Each tile opens the matching register. The control score is weighted from NCR closure (30%), audit finding closure (30%), MOC closure (20%) and Quality action pressure (20%); a control with no records for the year is left out rather than scored as zero.
+      </p>
+      <p style={pStyle}>
+        <strong>How every number is counted</strong> explains each definition in one place, so the same figure means the same thing everywhere. A Quality action is one in the Quality department, plus HSEQ actions raised from an NCR, audit finding or MOC. Overdue always means open and past its due date; closed records are never overdue. Documents overdue counts HSEQ documents only, with the all-department figure shown beside it.
+      </p>
+      <p style={pStyle}>
+        Below that, <strong>Where the pressure is</strong> shows the share of open items that are overdue for NCRs, audit findings, audits, HSEQ documents and Quality actions. <strong>Who is carrying the open NCRs</strong> shows the open NCRs by owner and flags any owned by a team rather than a person. <strong>How old are the open items?</strong> splits NCRs, Quality actions and audit findings by days past due. <strong>Control health against target</strong> shows NCR closure, NCRs overdue, finding closure, documents in date and actions overdue against the next target; the targets step down in stages (end of February 2027, end of June 2027, then steady state). <strong>Decide this week</strong> lists the oldest overdue NCRs and Quality actions. <strong>Chase</strong> on an NCR emails its named owner, at most once every 7 days, and is logged on the NCR. <strong>Open</strong> takes you to the record.
       </p>
 
       <h3 style={h3Style}>Analytics</h3>
