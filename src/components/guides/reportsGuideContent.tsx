@@ -87,7 +87,7 @@ function SectionOverview() {
           <tr>
             <td style={tdBold()}>Reports (Quality)</td>
             <td style={imsTableCellStyle}>Quality menu &rarr; <strong>Reports</strong></td>
-            <td style={imsTableCellStyle}>Monthly management report (audits, actions, MOC, NCR, CAPA, documents) as a PDF.</td>
+            <td style={imsTableCellStyle}>Monthly management report (headline figures, audits, actions, MOC, NCR, documents) as a PDF.</td>
           </tr>
           <tr>
             <td style={tdBold()}>Project Reports</td>
@@ -187,11 +187,15 @@ function SectionQuality() {
           <tr><td style={tdBold()}>B. Actions</td><td style={imsTableCellStyle}>Actions raised in month, Actions closed in month, Total open actions, Due in next 30 days.</td></tr>
           <tr><td style={tdBold()}>C. MOC</td><td style={imsTableCellStyle}>MOCs raised in month, MOCs closed in month, Total open MOCs.</td></tr>
           <tr><td style={tdBold()}>D. NCR</td><td style={imsTableCellStyle}>NCRs raised and closed in month, Total open NCRs, open NCRs by severity (Low, Medium, High), and a root cause breakdown.</td></tr>
-          <tr><td style={tdBold()}>E. CAPA</td><td style={imsTableCellStyle}>CAPAs raised in month, Total open CAPAs, CAPAs awaiting effectiveness review, and effectiveness status (Pending, Effective, Not Effective).</td></tr>
-          <tr><td style={tdBold()}>F. Documents</td><td style={imsTableCellStyle}>Overdue documents, Documents due soon.</td></tr>
+          <tr><td style={tdBold()}>E. Documents</td><td style={imsTableCellStyle}>HSEQ documents overdue, HSEQ documents due soon, and the overdue figure for all departments.</td></tr>
+          
         </tbody>
       </table>
 
+      <h3 style={h3Style}>Headline figures</h3>
+      <p style={pStyle}>
+        At the top of the page a sentence says where Quality control stands, next to the <strong>Control score</strong>. Below it, <strong>Headline figures</strong> lists each measure for the month, the figure for last month, the change (green is better, red is worse) and the current target. These are the same figures and definitions as the Quality Overview. <strong>Last month</strong> and <strong>Change</strong> fill in once a report has been saved for the month before; until then they show dashes. <strong>Use suggested summary</strong> writes a short plain summary from the figures into the Executive Summary box, which you can edit.
+      </p>
       <h3 style={h3Style}>Saved Monthly Reports</h3>
       <p style={pStyle}>
         Saved reports appear in the <strong>Saved Monthly Reports</strong> table with the month, a short snapshot summary and when it was created. Use <strong>Search saved reports</strong> and the <strong>Show Filters</strong> button (year filter, <strong>Clear Filters</strong>) to find one. On each row:

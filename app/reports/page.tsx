@@ -11,6 +11,9 @@ import { useImsPermissions } from "../../src/components/ImsPermissions";
 import { supabase } from "../../src/lib/supabase";
 import { useUrlFlag, useUrlState } from "../../src/lib/useUrlState";
 import { openOrSaveBlob, saveBlobAsFile } from "../../src/lib/fileOpen";
+import { MonthlyReportHeadline } from "../../src/components/MonthlyReportHeadline";
+import { buildQualityOverview, isQualityAction as isSharedQualityAction, type QAction, type QAudit, type QDocument, type QFinding, type QMoc, type QNcr } from "../../src/lib/qualityOverview";
+import { compareFigures, figuresFromOverview, groupReportVersions, periodKey, previousPeriod, shouldRecordSnapshot, suggestedSummary, type FigureRow, type ReportFigures } from "../../src/lib/monthlyReportFigures";
 
 type Ncr = {
   id: string;
@@ -101,6 +104,7 @@ type DocumentRow = {
   id: string;
   document_number: string | null;
   title: string | null;
+  department_owner?: string | null;
   status: string | null;
   next_review_date: string | null;
   created_at: string | null;
@@ -157,6 +161,7 @@ type ManagementMetrics = {
   documentSummary: {
     overdueDocuments: number;
     documentsDueSoon: number;
+    overdueAllDepartments: number;
   };
 };
 
@@ -227,19 +232,6 @@ function parseDate(value: string | null | undefined) {
 function isClosedStatus(value: string | null | undefined) {
   const normal = (value || "").trim().toLowerCase();
   return normal === "closed" || normal === "complete" || normal === "completed";
-}
-
-function isQualityAction(action: ActionItem) {
-  const department = (action.department || "").trim().toLowerCase();
-  const source = (action.source || "").trim().toLowerCase();
-  const qualitySources = new Set(["ncr/capa", "audit finding", "moc", "quality", "manual"]);
-  const hseSources = new Set(["hse", "ainm", "hse inspection", "observation", "ptw"]);
-
-  if (department === "quality") return true;
-  if (department === "hse") return false;
-  if (hseSources.has(source)) return false;
-  if (department === "hseq" && qualitySources.has(source)) return true;
-  return qualitySources.has(source);
 }
 
 function isCompletedAudit(value: string | null | undefined) {
@@ -362,6 +354,28 @@ function getSnapshotSummary(report: MonthlyReport) {
   return `Audits completed: ${auditsCompleted} | Open actions: ${openActions} | Open MOCs: ${openMocs}`;
 }
 
+function buildPdfHeadlineTable(doc: jsPDF, startY: number, rows: FigureRow[]) {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.setTextColor(0, 0, 0);
+  doc.text("Headline figures", 14, startY);
+
+  autoTable(doc, {
+    startY: startY + 4,
+    head: [["Measure", "This month", "Last month", "Change", "Target"]],
+    body: rows.map((row) => [row.label, row.value, row.last, row.change, row.target]),
+    theme: "grid",
+    margin: { left: 14, right: 14 },
+    styles: { fontSize: 9, cellPadding: 2.6, textColor: [0, 0, 0], lineColor: [208, 208, 206], lineWidth: 0.2 },
+    headStyles: { fillColor: [0, 86, 112], textColor: [255, 255, 255], fontStyle: "bold" },
+    columnStyles: { 0: { fontStyle: "bold", cellWidth: 66 }, 1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" } },
+    alternateRowStyles: { fillColor: [236, 236, 231] },
+    rowPageBreak: "avoid",
+  });
+
+  return ((doc as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || startY) + 8;
+}
+
 function buildPdfMetricTable(
   doc: jsPDF,
   startY: number,
@@ -419,6 +433,9 @@ export default function ReportsPage() {
   const [logoFileName, setLogoFileName] = useState("/enshore-primary-logo-colour.png");
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [form, setForm] = useState<ReportForm>(defaultForm);
+  const [snapshots, setSnapshots] = useState<Record<string, ReportFigures>>({});
+  const [snapshotsReady, setSnapshotsReady] = useState(false);
+  const [openVersions, setOpenVersions] = useState<string[]>([]);
   const [savedReportSearch, setSavedReportSearch] = useUrlState("search", "");
   const [savedReportYearFilter, setSavedReportYearFilter] = useUrlState("year", "All Years");
   const [showSavedReportFilters, setShowSavedReportFilters] = useUrlFlag("filters");
@@ -476,6 +493,15 @@ export default function ReportsPage() {
     setMocs((mocsRes.data || []) as MocReport[]);
     setDocuments((documentsRes.data || []) as DocumentRow[]);
     setReports((reportsRes.data || []) as MonthlyReport[]);
+    // Snapshots are optional: until scripts/sql/quality_report_snapshots.sql has been run the report simply shows dashes for last month.
+    const snapshotRes = await supabase.from("quality_report_snapshots").select("period,figures");
+    if (snapshotRes.error) {
+      setSnapshotsReady(false);
+      setSnapshots({});
+    } else {
+      setSnapshotsReady(true);
+      setSnapshots(Object.fromEntries(((snapshotRes.data || []) as Array<{ period: string; figures: ReportFigures }>).map((row) => [row.period, row.figures])));
+    }
     setLastRefreshed(new Date().toLocaleString("en-GB"));
     setMessage("Monthly management reporting workspace loaded.");
   }
@@ -497,13 +523,13 @@ export default function ReportsPage() {
       const completedAuditIds = new Set(completedAuditsInMonth.map((audit) => audit.id));
       const findingsLinkedToCompletedAudits = auditFindings.filter((finding) => completedAuditIds.has(finding.audit_id));
 
-      const qualityActions = actions.filter(isQualityAction);
+      const qualityActions = actions.filter((action) => isSharedQualityAction({ department: action.department ?? null, source: action.source ?? null }));
       const actionRowsRaisedInMonth = qualityActions.filter((action) => isDateInMonth(action.created_at, monthIndex, year));
       const actionRowsClosedInMonth = qualityActions.filter(
         (action) => isClosedStatus(action.status) && isDateInMonth(action.updated_at, monthIndex, year)
       );
       const openActionRows = qualityActions.filter((action) => !isClosedStatus(action.status));
-      const actionsDueNext30Days = actions.filter((action) => {
+      const actionsDueNext30Days = qualityActions.filter((action) => {
         if (isClosedStatus(action.status)) return false;
         const days = getDaysFromToday(action.due_date);
         return days !== null && days >= 0 && days <= 30;
@@ -541,11 +567,16 @@ export default function ReportsPage() {
         (capa) => normaliseEffectivenessStatus(capa.effectiveness_status) === "Not Effective"
       );
 
-      const overdueDocuments = documents.filter(
+      // HSEQ documents only, the same as Quality Overview; the all-department figure is kept beside it.
+      const hseqDocuments = documents.filter((doc) => (doc.department_owner || "").trim() === "HSEQ");
+      const overdueDocuments = hseqDocuments.filter(
         (doc) => getDocumentReviewState(doc.next_review_date) === "Overdue"
       ).length;
-      const dueSoonDocuments = documents.filter(
+      const dueSoonDocuments = hseqDocuments.filter(
         (doc) => getDocumentReviewState(doc.next_review_date) === "Due soon"
+      ).length;
+      const overdueAllDepartments = documents.filter(
+        (doc) => getDocumentReviewState(doc.next_review_date) === "Overdue"
       ).length;
 
       return {
@@ -600,6 +631,7 @@ export default function ReportsPage() {
         documentSummary: {
           overdueDocuments,
           documentsDueSoon: dueSoonDocuments,
+          overdueAllDepartments,
         },
       };
     },
@@ -702,26 +734,65 @@ export default function ReportsPage() {
         ] as Array<[string, string | number]>,
       },
       {
-        title: "E. CAPA",
+        title: "E. Documents",
         rows: [
-          ["CAPAs raised in month", metrics.capaSummary.capasRaised],
-          ["Total open CAPAs", metrics.capaSummary.totalOpenCapas],
-          ["CAPAs awaiting effectiveness review", metrics.capaSummary.awaitingEffectivenessReview],
-          ["Effectiveness status - Pending", metrics.capaSummary.pending],
-          ["Effectiveness status - Effective", metrics.capaSummary.effective],
-          ["Effectiveness status - Not Effective", metrics.capaSummary.notEffective],
-        ] as Array<[string, string | number]>,
-      },
-      {
-        title: "F. Documents",
-        rows: [
-          ["Overdue documents", metrics.documentSummary.overdueDocuments],
-          ["Documents due soon", metrics.documentSummary.documentsDueSoon],
+          ["HSEQ documents overdue", metrics.documentSummary.overdueDocuments],
+          ["HSEQ documents due soon", metrics.documentSummary.documentsDueSoon],
+          ["Overdue, all departments", metrics.documentSummary.overdueAllDepartments],
         ] as Array<[string, string | number]>,
       },
     ],
     [metrics]
   );
+
+  // Headline figures: the Quality Overview's own, so the report and the dashboard cannot disagree.
+  const overview = useMemo(
+    () =>
+      buildQualityOverview({
+        ncrs: ncrs as unknown as QNcr[],
+        actions: actions as unknown as QAction[],
+        findings: auditFindings as unknown as QFinding[],
+        audits: audits as unknown as QAudit[],
+        documents: documents as unknown as QDocument[],
+        mocs: mocs as unknown as QMoc[],
+        year: selectedYear,
+      }),
+    [actions, auditFindings, audits, documents, mocs, ncrs, selectedYear]
+  );
+  const liveFigures = useMemo(() => figuresFromOverview(overview), [overview]);
+
+  const resolvePeriod = useCallback(
+    (monthIndex: number, year: number) => {
+      const period = periodKey(monthIndex, year);
+      const today = new Date();
+      const saved = snapshots[period];
+      // A month that has finished shows the figures saved with its report; the current month is live.
+      const usingSaved = period < periodKey(today.getMonth(), today.getFullYear()) && Boolean(saved);
+      return { period, figures: usingSaved ? saved : liveFigures, usingSaved, previous: snapshots[previousPeriod(period)] || null };
+    },
+    [liveFigures, snapshots]
+  );
+
+  const headline = useMemo(() => {
+    const resolved = resolvePeriod(form.monthIndex, selectedYear);
+    const rows = compareFigures(resolved.figures, resolved.previous, overview);
+    const heroText = resolved.usingSaved
+      ? `Quality control scored ${resolved.figures.score} out of 100 in ${metrics.monthLabel}, as saved with that month's report.`
+      : overview.headline;
+    const basisNote = !snapshotsReady
+      ? "Last month and change need the snapshot table (scripts/sql/quality_report_snapshots.sql)."
+      : resolved.usingSaved
+        ? "Figures as saved for this month."
+        : resolved.previous
+          ? "Live figures today, compared with last month's saved figures."
+          : "Live figures today. Last month appears once a report has been saved for it.";
+    return { resolved, rows, heroText, basisNote };
+  }, [form.monthIndex, metrics.monthLabel, overview, resolvePeriod, selectedYear, snapshotsReady]);
+
+  function useSuggestedSummary() {
+    const text = suggestedSummary(metrics.monthLabel, headline.resolved.figures, headline.resolved.previous, overview.scoreTarget);
+    setForm((prev) => ({ ...prev, executiveSummary: text }));
+  }
 
   function resetForm() {
     setForm(defaultForm());
@@ -867,6 +938,13 @@ export default function ReportsPage() {
       setMessage("Monthly management report saved successfully.");
     }
 
+    // Record the headline figures for this month so next month's report can show the change.
+    if (snapshotsReady && shouldRecordSnapshot(headline.resolved.period, new Date(), Boolean(snapshots[headline.resolved.period]))) {
+      await supabase
+        .from("quality_report_snapshots")
+        .upsert({ period: headline.resolved.period, figures: liveFigures, taken_at: new Date().toISOString() }, { onConflict: "period" });
+    }
+
     resetForm();
     await loadData();
   }
@@ -973,6 +1051,9 @@ export default function ReportsPage() {
         y += summaryLines.length * 4.5 + 7;
       }
 
+      const pdfPeriod = resolvePeriod(selectedPeriod.monthIndex, safeYear);
+      y = buildPdfHeadlineTable(doc, y, compareFigures(pdfPeriod.figures, pdfPeriod.previous, overview));
+
       y = buildPdfMetricTable(doc, y, "A. Audit Summary", [
         ["Audits completed in month", pdfMetrics.auditSummary.auditsCompleted],
         ["Major findings", pdfMetrics.auditSummary.findingsMajor],
@@ -1018,18 +1099,10 @@ export default function ReportsPage() {
         ),
       ]);
 
-      y = buildPdfMetricTable(doc, y, "E. CAPA", [
-        ["CAPAs raised in month", pdfMetrics.capaSummary.capasRaised],
-        ["Total open CAPAs", pdfMetrics.capaSummary.totalOpenCapas],
-        ["CAPAs awaiting effectiveness review", pdfMetrics.capaSummary.awaitingEffectivenessReview],
-        ["Effectiveness status - Pending", pdfMetrics.capaSummary.pending],
-        ["Effectiveness status - Effective", pdfMetrics.capaSummary.effective],
-        ["Effectiveness status - Not Effective", pdfMetrics.capaSummary.notEffective],
-      ]);
-
-      y = buildPdfMetricTable(doc, y, "F. Documents", [
-        ["Overdue documents", pdfMetrics.documentSummary.overdueDocuments],
-        ["Documents due soon", pdfMetrics.documentSummary.documentsDueSoon],
+      y = buildPdfMetricTable(doc, y, "E. Documents", [
+        ["HSEQ documents overdue", pdfMetrics.documentSummary.overdueDocuments],
+        ["HSEQ documents due soon", pdfMetrics.documentSummary.documentsDueSoon],
+        ["Overdue, all departments", pdfMetrics.documentSummary.overdueAllDepartments],
       ]);
 
       if (nextMonthFocus) {
@@ -1096,13 +1169,6 @@ export default function ReportsPage() {
       <div className="ims-page-actions">
           <button
             type="button"
-            style={secondaryButtonStyle}
-            onClick={() => setLogoFileName("/enshore-primary-logo-colour.png")}
-          >
-            Use /enshore-primary-logo-colour.png
-          </button>
-          <button
-            type="button"
             style={pdfButtonStyle}
             onClick={() => void generatePdfReport()}
             disabled={isGeneratingPdf}
@@ -1119,6 +1185,16 @@ export default function ReportsPage() {
           Project Reports
         </Link>
       </nav>
+
+      <MonthlyReportHeadline
+        monthLabel={metrics.monthLabel}
+        heroText={headline.heroText}
+        score={headline.resolved.figures.score}
+        scoreTarget={overview.scoreTarget}
+        targetStage={overview.targetStage}
+        rows={headline.rows}
+        basisNote={headline.basisNote}
+      />
 
       <section style={twoColumnGridStyle}>
         <div style={panelStyle}>
@@ -1173,6 +1249,9 @@ export default function ReportsPage() {
                     disabled={isDraftingSummary}
                   >
                     {isDraftingSummary ? "Drafting..." : "Draft Executive Summary with AI"}
+                  </button>
+                  <button type="button" style={secondaryButtonStyle} onClick={useSuggestedSummary}>
+                    Use suggested summary
                   </button>
                 </span>
                 <textarea
@@ -1312,26 +1391,41 @@ export default function ReportsPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredReports.map((report) => (
-                  <tr key={report.id}>
-                    <td style={tableCellStyle}>{report.month_label}</td>
-                    <td style={tableCellStyle}>{getSnapshotSummary(report)}</td>
-                    <td style={tableCellStyle}>{formatDateTime(report.created_at)}</td>
-                    <td style={tableCellStyle}>
-                      <div style={actionButtonsWrapStyle}>
-                        <button type="button" style={miniButtonStyle} onClick={() => void generatePdfReport(report)}>
-                          PDF
-                        </button>
-                        <button type="button" style={miniButtonStyle} onClick={() => handleEdit(report)} disabled={!canEditReport}>
-                          Edit
-                        </button>
-                        <button type="button" style={miniButtonDeleteStyle} onClick={() => void handleDelete(report.id)} disabled={!canEditReport}>
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {groupReportVersions(filteredReports).map((group) => {
+                  const expanded = openVersions.includes(group.monthLabel);
+                  const shown = expanded ? group.versions : [group.versions[0]];
+                  return shown.map((report, index) => (
+                    <tr key={report.id} style={index > 0 ? { background: "#F4F8F8" } : undefined}>
+                      <td style={tableCellStyle}>
+                        {report.month_label} <span style={{ color: "#53565A", fontWeight: 700 }}>v{report.version}</span>
+                        {index === 0 && group.versions.length > 1 ? (
+                          <button
+                            type="button"
+                            style={{ ...miniButtonStyle, marginLeft: "8px" }}
+                            onClick={() => setOpenVersions((current) => (expanded ? current.filter((item) => item !== group.monthLabel) : [...current, group.monthLabel]))}
+                          >
+                            {expanded ? "Hide versions" : `Versions (${group.versions.length})`}
+                          </button>
+                        ) : null}
+                      </td>
+                      <td style={tableCellStyle}>{getSnapshotSummary(report)}</td>
+                      <td style={tableCellStyle}>{formatDateTime(report.created_at)}</td>
+                      <td style={tableCellStyle}>
+                        <div style={actionButtonsWrapStyle}>
+                          <button type="button" style={miniButtonStyle} onClick={() => void generatePdfReport(report)}>
+                            PDF
+                          </button>
+                          <button type="button" style={miniButtonStyle} onClick={() => handleEdit(report)} disabled={!canEditReport}>
+                            Edit
+                          </button>
+                          <button type="button" style={miniButtonDeleteStyle} onClick={() => void handleDelete(report.id)} disabled={!canEditReport}>
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ));
+                })}
               </tbody>
             </table>
           </div>

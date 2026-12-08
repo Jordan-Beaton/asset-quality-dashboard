@@ -85,6 +85,10 @@ export type QualityOverview = {
   stuck: StuckItem[];
   allDepartmentDocsOverdue: number;
   hseqDocsOverdue: number;
+  openActions: number;
+  openFindings: number;
+  openMocs: number;
+  expiredTempMocs: number;
 };
 
 const href = (path: string, params: Record<string, string>) => `${path}?${new URLSearchParams(params).toString()}`;
@@ -234,5 +238,5 @@ export function buildQualityOverview(input: QualityOverviewInput): QualityOvervi
     { key: "mocs", label: "Temporary MOCs expired", value: String(expiredTempMocs), detail: `${openMocs} MOCs open`, tone: expiredTempMocs ? "bad" : "ok", href: href("/moc", { attention: "open" }) },
   ];
 
-  return { score, scoreTarget: stage.score, scoreFinalTarget: FINAL_TARGETS.score, targetStage: stage.label, headline, kpis, pressure, owners, teamOwned, openNcrs: openNcrList.length, ageing, targets, stuck, allDepartmentDocsOverdue, hseqDocsOverdue };
+  return { score, scoreTarget: stage.score, scoreFinalTarget: FINAL_TARGETS.score, targetStage: stage.label, headline, kpis, pressure, owners, teamOwned, openNcrs: openNcrList.length, ageing, targets, stuck, allDepartmentDocsOverdue, hseqDocsOverdue, openActions: openActionList.length, openFindings: openFindingList.length, openMocs, expiredTempMocs };
 }
