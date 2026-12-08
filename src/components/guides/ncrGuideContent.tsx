@@ -48,7 +48,7 @@ function SectionOverview() {
         <div>NCR is the only workflow offered in this module. There is no CAPA tab or Create CAPA form on screen, and new NCRs do not use CAPA language. Older CAPA records are kept in the data for history only.</div>
       </div>
       <h3 style={h3Style}>Key fields</h3>
-      <p style={pStyle}><strong>Owner</strong> — the person selected from People Management responsible for closing the NCR out.<br /><strong>Severity</strong> — Low, Medium, or High.<br /><strong>Status</strong> — Open, In Progress, or Closed.<br /><strong>Source Type</strong> — Internal, Supplier, or External.<br /><strong>Area / Project</strong> — where the non-conformance occurred, used for filtering and reporting.<br /><strong>Due Date</strong> — the close-out date. Closed NCRs are never counted as overdue.</p>
+      <p style={pStyle}><strong>Owner</strong> — a named person selected from People Management, responsible for closing the NCR out. An owner is required when you raise an NCR, so reminders always reach someone. Older NCRs owned by a team show an amber &ldquo;Owner needed&rdquo; tag in the register until a person is named.<br /><strong>Severity</strong> — Low, Medium, or High.<br /><strong>Status</strong> — Open, In Progress, or Closed.<br /><strong>Source Type</strong> — Internal, Supplier, or External.<br /><strong>Area / Project</strong> — where the non-conformance occurred, used for filtering and reporting.<br /><strong>Due Date</strong> — the close-out date. Closed NCRs are never counted as overdue.</p>
       <h3 style={h3Style}>Permissions</h3>
       <p style={pStyle}>Creating and importing NCRs needs <strong>Create</strong> permission. Editing, deleting, uploading or deleting evidence, saving a PDF, and applying a returned supplier response need <strong>Edit</strong> permission. If a button is greyed out, ask an administrator to check your access for this area.</p>
     </>
@@ -139,10 +139,10 @@ function SectionRecordScreen() {
       <p style={pStyle}>The top shows the NCR number, title and status, then the <strong>Close NCR</strong> button and <strong>Hide Panel</strong>. A line underneath says you can close the NCR here or in step 4, reminds you that closing is always a manual decision, and says how many items are still missing. <strong>Close NCR</strong> disappears once the NCR is Closed, and it needs Edit permission. Step 4 has the same button.</p>
       <h3 style={h3Style}>The four steps</h3>
       <div style={stepList}>
-        <Step n={1}><strong>Describe</strong> (Section A and evidence): title, description, owner, project, due date, status, and Evidence and attachments.</Step>
-        <Step n={2}><strong>Contain</strong> (Section B): the containment action.</Step>
-        <Step n={3}><strong>Cause &amp; actions</strong> (Sections C, D, E, linked actions): root cause, corrective action, supplier / client response, and the Linked Actions panel.</Step>
-        <Step n={4}><strong>Verify &amp; close</strong> (status, closure, reports): this is where you close the NCR. It has the Status box, the read-only Closure date, a plain list of what is still missing, the <strong>Close NCR</strong> and <strong>Save Changes</strong> buttons, and below them Report Export. You do not need to go back to step 1 to close.</Step>
+        <Step n={1}><strong>Describe</strong> (Section A and evidence): title, description, owner, project, supplier, due date, status, and Evidence and attachments. Supplier is typed once and then offered as you type, so supplier reports stay accurate. A read-only line shows when the NCR was raised and by whom.</Step>
+        <Step n={2}><strong>Contain</strong> (Section B): the containment action, what happens to the affected item or work (disposition), the quantity affected, and who did the containment and when.</Step>
+        <Step n={3}><strong>Cause &amp; actions</strong> (Sections C, D, E, linked actions): root cause, whether it repeats an earlier NCR, corrective action, supplier / client response, and the Linked Actions panel.</Step>
+        <Step n={4}><strong>Verify &amp; close</strong> (status, closure, reports): this is where you close the NCR. It has the Status box, the read-only Closure date, a plain list of what is still missing, the <strong>Close NCR</strong> and <strong>Save Changes</strong> buttons, and below them Report Export. It also holds the planned effectiveness check (30, 90 or 180 days after closing, and who will check it) and the optional internal hours and cost. You do not need to go back to step 1 to close.</Step>
       </div>
       <p style={pStyle}>Each step shows a percentage: the share of its checks that are done. For step 4 that means the status is Closed and the closure date has been stamped. The Status box in step 1 and the one in step 4 are the same field, so changing either updates both. The screen opens on the first step that is below 100%. Click any step to go to it.</p>
       <h3 style={h3Style}>Still missing</h3>
@@ -151,6 +151,8 @@ function SectionRecordScreen() {
         <span>ℹ</span>
         <div>The chips warn, they never block. If you click <strong>Close NCR</strong> with items missing, you are asked &ldquo;N items are still missing: ... Close anyway?&rdquo; and can choose to go ahead. Close NCR sets the status to Closed and saves, the same as choosing Closed and clicking Save Changes.</div>
       </div>
+      <h3 style={h3Style}>Chase owner and History</h3>
+      <p style={pStyle}><strong>Chase owner</strong> in the header emails the named owner a reminder with the NCR details and a link back to it. The email comes from you and replies come back to you. An NCR can be chased at most once every 7 days, so nobody is flooded, and there is no automatic repeat. The <strong>History</strong> panel under the steps logs when the NCR was raised, every change of owner, status, severity or due date, and every reminder, with who did it and when.</p>
       <h3 style={h3Style}>Form, Split and Word report</h3>
       <p style={pStyle}>The buttons above the steps change the layout. <strong>Form</strong> shows only the fields, <strong>Split</strong> (the default) shows the fields with the live <strong>NCR report</strong> summary on the right, and <strong>Word report</strong> shows the summary on its own. The summary lists the report headings with your entries filled in. Anything not yet filled in shows as an amber &ldquo;to be completed&rdquo; that you can click to jump to the right step.</p>
       <h3 style={h3Style}>All sections</h3>

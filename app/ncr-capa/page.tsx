@@ -918,6 +918,10 @@ function NcrCapaPageContent() {
     parseNcrWorkspaceView(workspaceViewParam) || (hasRegisterQuery ? "register" : "dashboard");
   const setActiveWorkspaceView = (view: NcrWorkspaceView) => setWorkspaceViewParam(view);
   const [selectedRow, setSelectedRow] = useState<CombinedRow | null>(null);
+  const [ncrHistory, setNcrHistory] = useState<Array<{ id: string; event: string; detail: string | null; actor: string | null; created_at: string }>>([]);
+  const [ncrHistoryReady, setNcrHistoryReady] = useState(false);
+  const [chasing, setChasing] = useState(false);
+  const actorNameRef = useRef<string | null>(null);
   const [selectedId, setSelectedId] = useUrlState("selected", "");
   const selectedDetailRef = useRef<HTMLDivElement | null>(null);
   const [refreshStamp, setRefreshStamp] = useState<string>("");
@@ -1160,6 +1164,75 @@ function NcrCapaPageContent() {
     setExternalFacingPdf(false);
     setEditRootCauseOther(getOtherRootCauseCategoryText(selectedRow?.root_cause_category || ""));
   }, [selectedRow]);
+
+  // ---- NCR history and Chase. Hidden until scripts/sql/ncr_history.sql has been run (the history table then answers).
+  async function currentPersonName() {
+    if (actorNameRef.current) return actorNameRef.current;
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      const email = userData.user?.email || "";
+      if (!email) return null;
+      const { data: person } = await supabase.from("people").select("name").ilike("email", email).maybeSingle();
+      actorNameRef.current = (person?.name as string | undefined) || email;
+    } catch {
+      return null;
+    }
+    return actorNameRef.current;
+  }
+
+  async function loadNcrHistory(ncrId: string) {
+    const { data, error } = await supabase
+      .from("ncr_history")
+      .select("id,event,detail,actor,created_at")
+      .eq("ncr_id", ncrId)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) {
+      setNcrHistoryReady(false);
+      setNcrHistory([]);
+      return;
+    }
+    setNcrHistoryReady(true);
+    setNcrHistory((data || []) as typeof ncrHistory);
+  }
+
+  useEffect(() => {
+    if (selectedRow?.type === "NCR") void loadNcrHistory(selectedRow.id);
+    else setNcrHistory([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRow?.id, selectedRow?.type]);
+
+  async function logNcrEvents(ncrId: string, events: Array<{ event: string; detail?: string }>) {
+    if (!events.length) return;
+    const actor = await currentPersonName();
+    await supabase.from("ncr_history").insert(events.map((item) => ({ ncr_id: ncrId, event: item.event, detail: item.detail || null, actor })));
+  }
+
+  async function chaseOwner(record: CombinedRow) {
+    if (record.type !== "NCR") return;
+    if (!requireEditPermission("Chasing an owner")) return;
+    if (!record.owner.trim()) {
+      alert("Name an owner first, so the reminder reaches someone.");
+      return;
+    }
+    if (!window.confirm(`Email a reminder about ${record.number} to ${record.owner}?`)) return;
+    setChasing(true);
+    try {
+      const response = await fetch("/api/ncr-chase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ncrId: record.id }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string; ownerName?: string };
+      if (!response.ok) alert(result.error || "The reminder could not be sent.");
+      else setMessage(`Reminder emailed to ${result.ownerName || record.owner}.`);
+    } catch {
+      alert("The reminder could not be sent. Check your connection and try again.");
+    } finally {
+      setChasing(false);
+      await loadNcrHistory(record.id);
+    }
+  }
 
   // The new record fields only appear once scripts/sql/ncr_record_extras.sql has been run (the columns then exist on every row).
   const ncrExtrasReady = ncrs.some((n) => "raised_by" in n);
@@ -2103,6 +2176,10 @@ function NcrCapaPageContent() {
       return;
     }
 
+    if (ncrHistoryReady) {
+      await logNcrEvents(data.id, [{ event: "Raised", detail: `Owner ${newNcr.owner.trim()}, ${newNcr.severity} severity` }]);
+    }
+
     if (createNcrFiles.length > 0) {
       const uploadResult = await uploadEvidenceForRecord(
         "NCR",
@@ -2316,6 +2393,19 @@ function NcrCapaPageContent() {
         setSaving(false);
         alert(`Error saving NCR: ${error.message}`);
         return;
+      }
+
+      if (ncrHistoryReady && selectedRow && selectedRow.id === record.id) {
+        const before = selectedRow;
+        const events: Array<{ event: string; detail?: string }> = [];
+        if ((before.status || "") !== (record.status || "")) events.push({ event: "Status changed", detail: `${before.status || "none"} to ${record.status || "none"}` });
+        if ((before.owner || "") !== (record.owner || "")) events.push({ event: "Owner changed", detail: `${before.owner || "none"} to ${record.owner || "none"}` });
+        if ((before.severity || "") !== (record.severity || "")) events.push({ event: "Severity changed", detail: `${before.severity || "none"} to ${record.severity || "none"}` });
+        if ((before.due_date || "").slice(0, 10) !== (record.due_date || "").slice(0, 10)) {
+          events.push({ event: "Due date changed", detail: `${before.due_date ? formatDate(before.due_date) : "none"} to ${record.due_date ? formatDate(record.due_date) : "none"}` });
+        }
+        await logNcrEvents(record.id, events);
+        await loadNcrHistory(record.id);
       }
     } else {
       if (
@@ -3850,6 +3940,16 @@ function NcrCapaPageContent() {
                 status={{ label: editRow.status, tone: toneForStatus(editRow.status) }}
                 actions={
                   <>
+                    {isClosed || !ncrHistoryReady ? null : (
+                      <ImsButton
+                        variant="secondary"
+                        onClick={() => void chaseOwner(editRow)}
+                        disabled={chasing || !canEditNcr}
+                        title={canEditNcr ? "Email the named owner a reminder (at most once every 7 days)" : "Chasing needs Edit permission for this IMS area"}
+                      >
+                        {chasing ? "Sending..." : "Chase owner"}
+                      </ImsButton>
+                    )}
                     {isClosed ? null : (
                       <ImsButton
                         onClick={() => closeNcrRecord(editRow, missingLabels)}
@@ -4467,6 +4567,28 @@ function NcrCapaPageContent() {
                   </div>
             </WorkbenchStep>
           </RecordWorkbench>
+          {ncrHistoryReady ? (
+            <div style={detailSectionStyle}>
+              <div style={formSectionTitleStyle}>History</div>
+              {ncrHistory.length === 0 ? (
+                <div style={emptyBoardStyle}>Nothing has been logged on this NCR yet. Changes to owner, status, severity and due date, and every reminder, appear here.</div>
+              ) : (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {ncrHistory.map((item) => (
+                    <div key={item.id} style={{ borderLeft: "3px solid #005670", paddingLeft: 10 }}>
+                      <div style={{ fontWeight: 700, color: "#000000" }}>
+                        {item.event}
+                        {item.detail ? <span style={{ fontWeight: 400, color: "#53565A" }}>: {item.detail}</span> : null}
+                      </div>
+                      <div style={{ fontSize: 12, color: "#53565A" }}>
+                        {item.actor || "Unknown"} | {formatDateTime(item.created_at)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
 
           <div style={buttonRowStyle}>
             <button
