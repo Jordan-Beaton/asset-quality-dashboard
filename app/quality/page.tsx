@@ -23,6 +23,9 @@ import { ImsButton, ImsTabs, ImsTopMetaRow } from "../../src/components/ImsPrimi
 import { imsColours, imsShadows } from "../../src/components/imsTheme";
 import { QualityKpiCard } from "../../src/components/QualityKpiCard";
 import { QualityPageHero } from "../../src/components/QualityPageHero";
+import QualityOverview from "../../src/components/QualityOverview";
+import { useImsPermissions } from "../../src/components/ImsPermissions";
+import { buildQualityOverview } from "../../src/lib/qualityOverview";
 import { supabase } from "../../src/lib/supabase";
 import { useUrlState } from "../../src/lib/useUrlState";
 
@@ -330,6 +333,8 @@ function QualityDashboardContent() {
   );
   const [mocs, setMocs] = useState<MocRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const imsPermissions = useImsPermissions();
+  const canChase = imsPermissions.loaded && (imsPermissions.isMasterAdmin || imsPermissions.fullAccess || imsPermissions.canEdit);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const [yearFilter, setYearFilter] = useUrlState("year", String(new Date().getFullYear()));
@@ -729,6 +734,12 @@ function QualityDashboardContent() {
       { name: "MOC Closure", value: percentage(closedMocs, totalMocs), hasData: totalMocs > 0, fill: "#005670", href: "/moc" },
     ];
   }, [hseqDocuments, yearAuditFindings, yearMocs, yearNcrs]);
+
+  // The Overview tab reads everything through one set of definitions (src/lib/qualityOverview.ts) so the numbers agree everywhere.
+  const overviewModel = useMemo(
+    () => buildQualityOverview({ ncrs, actions, findings: auditFindings, audits, documents, mocs, year: Number(yearFilter) || new Date().getFullYear() }),
+    [ncrs, actions, auditFindings, audits, documents, mocs, yearFilter]
+  );
 
   const qualityPulse = useMemo(() => {
     const totalNcrs = yearNcrs.length;
@@ -1395,83 +1406,7 @@ function QualityDashboardContent() {
       ) : null}
 
       {dashboardView === "overview" ? <div className="quality-view-panel" role="tabpanel">
-      <section className="quality-command-deck" style={{ ...commandDeckStyle, gridTemplateColumns: "minmax(300px, 1.05fr) minmax(420px, 1.45fr)" }}>
-        <div className="quality-command-score" style={commandScorePanelStyle}>
-          <div style={commandScoreCopyStyle}>
-            <span style={commandEyebrowStyle}>Live Quality Pulse</span>
-            <h2 style={commandTitleStyle}>Operational control score</h2>
-            <p style={commandTextStyle}>
-              Weighted from NCR closure, audit finding closure, MOC closure, and Quality action pressure.
-            </p>
-          </div>
-          {/* Management Review is hidden for now, so the score no longer links to it. */}
-          <div
-            className="quality-score-orb"
-            style={{
-              ...scoreOrbStyle,
-              background: `conic-gradient(${qualityPulse.score >= 75 ? "#005670" : qualityPulse.score >= 50 ? "#FFAD00" : "#F93822"} ${qualityPulse.score * 3.6}deg, rgba(255,255,255,0.16) 0deg)`,
-            }}
-          >
-            <span style={scoreOrbInnerStyle}>
-              <strong style={scoreValueStyle}>{isLoading ? "-" : qualityPulse.score}</strong>
-              <small style={scoreSubLabelStyle}>/ 100</small>
-            </span>
-          </div>
-        </div>
-
-        <div className="quality-signal-grid" style={signalGridStyle}>
-          {executiveSignalItems.map((item) => (
-            <Link key={item.label} href={item.href} className="quality-signal-card" style={{ ...signalCardStyle, borderTopColor: item.accent }}>
-              <span style={signalLabelStyle}>{item.label}</span>
-              <strong style={signalValueStyle}>{isLoading ? "-" : item.value}</strong>
-              <span style={signalDetailStyle}>{item.detail}</span>
-            </Link>
-          ))}
-        </div>
-
-      </section>
-
-      <section className="quality-insight-grid" style={insightGridStyle}>
-        <SectionCard title="Management Focus" subtitle="The current pressure points a manager should see first.">
-          <div style={focusGridStyle}>
-            {managementFocusItems.map((item) => (
-              <SummaryRow
-                key={item.label}
-                label={item.label}
-                value={item.value}
-                href={item.href}
-                isLoading={isLoading}
-                tone={item.tone}
-              />
-            ))}
-          </div>
-        </SectionCard>
-
-        <SectionCard title="Top Problem Areas" subtitle="Current highest-finding audit areas using the existing risk scoring approach.">
-          {isLoading ? (
-            <p style={emptyTextStyle}>Loading insight...</p>
-          ) : topProblemAreas.length === 0 ? (
-            <p style={emptyTextStyle}>No audit findings available yet.</p>
-          ) : (
-            <div style={topProblemAreasStackStyle}>
-              {topProblemAreas.map((item, index) => (
-                <Link key={item.label} href={buildHref("/audits", { search: item.label })} style={topProblemAreaLinkStyle}>
-                  <div style={topProblemAreaRankStyle}>#{index + 1}</div>
-                  <div style={compactInsightBodyStyle}>
-                    <div style={compactInsightTitleStyle}>{item.label}</div>
-                    <div style={compactInsightMetaStyle}>
-                      <span>{item.totalFindings} findings</span>
-                      <span>Risk {item.riskScore}</span>
-                      <span>{item.auditNumbers.join(", ")}</span>
-                    </div>
-                  </div>
-                  <span style={getFrequencyBadgeStyle(item.frequency as "Reduce" | "Maintain" | "Increase")}>{item.frequency}</span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </SectionCard>
-      </section>
+        <QualityOverview overview={overviewModel} year={Number(yearFilter) || new Date().getFullYear()} isLoading={isLoading} canChase={canChase} onChased={() => void fetchDashboardData()} />
       </div> : null}
 
       {dashboardView === "analytics" ? <div className="quality-view-panel" role="tabpanel">
