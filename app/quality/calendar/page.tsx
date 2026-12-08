@@ -15,12 +15,15 @@ import {
   imsTableStyle,
 } from "../../../src/components/imsTheme";
 import { supabase } from "../../../src/lib/supabase";
+import { buildAgenda, leavesAgenda, relativeDays, type Agenda, type AgendaWeek } from "../../../src/lib/qualityCalendarAgenda";
+import { planState } from "../../../src/lib/auditPlan";
+import { isQualityAction } from "../../../src/lib/qualityOverview";
 import { useUrlFlag, useUrlState } from "../../../src/lib/useUrlState";
 
 export const dynamic = "force-dynamic";
 
 type CalendarView = "dashboard" | "calendar" | "register" | "create";
-type EventSource = "NCR" | "Audit" | "Audit Finding" | "Quality Action" | "Holiday" | "Event" | "Training" | "Meeting" | "Reminder";
+type EventSource = "NCR" | "Audit" | "Audit Finding" | "Quality Action" | "MOC" | "Document" | "Holiday" | "Event" | "Training" | "Meeting" | "Reminder";
 type SourceKind = "system" | "manual";
 
 type NcrRow = {
@@ -114,6 +117,9 @@ type CalendarEvent = {
   manual?: ManualCalendarItem;
 };
 
+type DocumentRow = { id: string; document_number: string | null; title: string | null; department_owner: string | null; next_review_date: string | null; status: string | null };
+type MocRow = { id: string; moc_report_no: string | null; moc_report_title: string | null; change_type: string | null; status: string | null; temporary_valid_to: string | null };
+
 type ManualForm = {
   title: string;
   description: string;
@@ -129,7 +135,7 @@ type ManualForm = {
 };
 
 const viewTabs: Array<{ value: CalendarView; label: string }> = [
-  { value: "dashboard", label: "Dashboard" },
+  { value: "dashboard", label: "Agenda" },
   { value: "calendar", label: "Calendar" },
   { value: "register", label: "Register" },
   { value: "create", label: "Create Event" },
@@ -290,6 +296,8 @@ function eventAccent(source: EventSource, status: string) {
   if (source === "Audit") return imsColours.blue;
   if (source === "Audit Finding") return isClosedLike(status) ? imsColours.success : imsColours.purple;
   if (source === "Quality Action") return isClosedLike(status) ? imsColours.success : imsColours.warning;
+  if (source === "MOC") return isClosedLike(status) ? imsColours.success : imsColours.brand;
+  if (source === "Document") return isClosedLike(status) ? imsColours.success : imsColours.slate;
   if (source === "Holiday") return imsColours.brand;
   if (source === "Training") return imsColours.purple;
   if (source === "Meeting") return imsColours.blue;
@@ -308,12 +316,16 @@ function buildEvents({
   audits,
   findings,
   actions,
+  documents,
+  mocs,
   manualItems,
 }: {
   ncrs: NcrRow[];
   audits: AuditRow[];
   findings: AuditFindingRow[];
   actions: ActionRow[];
+  documents: DocumentRow[];
+  mocs: MocRow[];
   manualItems: ManualCalendarItem[];
 }) {
   const events: CalendarEvent[] = [];
@@ -357,6 +369,18 @@ function buildEvents({
     const number = audit.audit_number || "Audit";
     const auditDate = dateOnly(audit.audit_date) || (audit.audit_month ? `${audit.audit_month}-01` : "");
     if (!auditDate) return;
+    // Same reading as the Audits dashboard: still marked Overdue, date passed and findings recorded means it was held.
+    const state = planState({
+      id: audit.id,
+      audit_number: number,
+      title: audit.title || "",
+      audit_type: audit.audit_type || "",
+      lead_auditor: audit.lead_auditor || "",
+      audit_date: auditDate,
+      audit_month: audit.audit_month || "",
+      status: audit.status || "",
+      findingsTotal: findings.filter((finding) => finding.audit_id === audit.id).length,
+    });
     events.push({
       id: `audit-${audit.id}`,
       sourceId: audit.id,
@@ -364,7 +388,7 @@ function buildEvents({
       source: "Audit",
       title: `${number} audit`,
       date: auditDate,
-      status: dueStatus(auditDate, audit.status),
+      status: state === "flag" ? "Completed" : dueStatus(auditDate, audit.status),
       owner: qualityOwner(audit.lead_auditor),
       priority: "",
       detail: [audit.title, audit.audit_type].filter(Boolean).join(" | ") || "Audit date",
@@ -409,8 +433,7 @@ function buildEvents({
 
   actions.forEach((action) => {
     if (!action.due_date) return;
-    const department = (action.department || "").trim().toLowerCase();
-    if (department !== "quality") return;
+    if (!isQualityAction({ department: action.department, source: action.source })) return;
     const number = action.action_number || "Action";
     events.push({
       id: `action-${action.id}`,
@@ -424,6 +447,40 @@ function buildEvents({
       priority: action.priority || "",
       detail: [action.title, action.source].filter(Boolean).join(" | ") || "Quality action due date",
       href: actionHref(action),
+    });
+  });
+
+  documents.forEach((document) => {
+    if (!document.next_review_date || (document.department_owner || "").trim() !== "HSEQ") return;
+    events.push({
+      id: `document-${document.id}`,
+      sourceId: document.id,
+      sourceKind: "system",
+      source: "Document",
+      title: `${document.document_number || "Document"} review due`,
+      date: dateOnly(document.next_review_date),
+      status: dueStatus(document.next_review_date, document.status),
+      owner: "",
+      priority: "",
+      detail: document.title || "HSEQ document review date",
+      href: hrefWithSearch("/documents", document.document_number),
+    });
+  });
+
+  mocs.forEach((moc) => {
+    if (!moc.temporary_valid_to || (moc.change_type || "").trim().toLowerCase() !== "temporary" || isClosedLike(moc.status)) return;
+    events.push({
+      id: `moc-${moc.id}`,
+      sourceId: moc.id,
+      sourceKind: "system",
+      source: "MOC",
+      title: `${moc.moc_report_no || "MOC"} expires`,
+      date: dateOnly(moc.temporary_valid_to),
+      status: dueStatus(moc.temporary_valid_to, moc.status),
+      owner: "",
+      priority: "",
+      detail: moc.moc_report_title || "Temporary change expiry",
+      href: hrefWithSearch("/moc", moc.moc_report_no),
     });
   });
 
@@ -479,6 +536,13 @@ export default function QualityCalendarPage() {
     setMonthParam(`${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`);
 
   const selected = useMemo(() => events.find((event) => event.id === selectedId) || null, [events, selectedId]);
+  const [hiddenTypes, setHiddenTypes] = useState<string[]>([]);
+  const [showAllOverdue, setShowAllOverdue] = useState(false);
+  // The agenda leaves out closed items and any type switched off with the chips; the register keeps everything.
+  const agenda = useMemo(
+    () => buildAgenda(events.filter((event) => !hiddenTypes.includes(agendaTypeOf(event))), new Date()),
+    [events, hiddenTypes],
+  );
 
   useEffect(() => {
     if (selected?.manual) setDetailForm(formFromManual(selected.manual));
@@ -501,16 +565,14 @@ export default function QualityCalendarPage() {
     });
   }, [events, ownerFilter, search, sourceFilter, statusFilter]);
 
+  // The month grid shows what is still to do; completed items are in the register.
+  const monthEvents = useMemo(() => filteredEvents.filter((event) => !leavesAgenda(event.status)), [filteredEvents]);
+
   const upcomingEvents = useMemo(
     () => events.filter((event) => {
       const diff = daysUntil(event.date);
       return diff !== null && diff >= 0 && diff <= 30 && !isClosedLike(event.status);
     }),
-    [events],
-  );
-
-  const overdueEvents = useMemo(
-    () => events.filter((event) => event.status === "Overdue"),
     [events],
   );
 
@@ -522,18 +584,9 @@ export default function QualityCalendarPage() {
     [events, upcomingEvents],
   );
 
-  const kpis = useMemo(() => ({
-    audits: events.filter((event) => event.source === "Audit").length,
-    ncrs: events.filter((event) => event.source === "NCR").length,
-    findings: events.filter((event) => event.source === "Audit Finding").length,
-    actions: events.filter((event) => event.source === "Quality Action" && !isClosedLike(event.status)).length,
-    overdue: overdueEvents.length,
-    manual: events.filter((event) => event.sourceKind === "manual").length,
-  }), [events, overdueEvents.length]);
-
   async function loadData() {
     setLoading(true);
-    const [manualRes, ncrRes, auditRes, findingRes, actionRes, peopleRes] = await Promise.all([
+    const [manualRes, ncrRes, auditRes, findingRes, actionRes, peopleRes, documentRes, mocRes] = await Promise.all([
       supabase.from("quality_calendar_items").select("*").order("start_date", { ascending: true }),
       supabase.from("ncrs").select("id,ncr_number,title,status,owner,due_date,closed_at,created_at").order("created_at", { ascending: false }),
       supabase.from("audits").select("id,audit_number,title,audit_type,lead_auditor,audit_date,audit_month,status").order("audit_date", { ascending: false }),
@@ -545,9 +598,11 @@ export default function QualityCalendarPage() {
         .eq("active", true)
         .in("name", qualityCalendarPeople)
         .order("name", { ascending: true }),
+      supabase.from("documents").select("id,document_number,title,department_owner,next_review_date,status"),
+      supabase.from("moc_reports").select("id,moc_report_no,moc_report_title,change_type,status,temporary_valid_to"),
     ]);
 
-    const warnings = [ncrRes, auditRes, findingRes, actionRes]
+    const warnings = [ncrRes, auditRes, findingRes, actionRes, documentRes, mocRes]
       .filter((result) => result.error)
       .map((result) => result.error?.message)
       .filter(Boolean);
@@ -562,6 +617,8 @@ export default function QualityCalendarPage() {
       audits: (auditRes.data || []) as AuditRow[],
       findings: (findingRes.data || []) as AuditFindingRow[],
       actions: (actionRes.data || []) as ActionRow[],
+      documents: (documentRes.data || []) as DocumentRow[],
+      mocs: (mocRes.data || []) as MocRow[],
     });
     setEvents(nextEvents);
     if (!selectedId && nextEvents[0]) setSelectedId(nextEvents[0].id);
@@ -672,7 +729,7 @@ export default function QualityCalendarPage() {
       <QualityPageHero
         label="QUALITY MANAGEMENT"
         title="Quality Calendar"
-        description="Live Quality timeline for NCR closure pressure, audits, audit findings, Quality actions, holidays, and local events."
+        description="What is late, what is this week and what is coming: NCRs, audits, findings, Quality actions, MOC expiries, HSEQ document reviews, holidays and local events."
         contextCards={[
           { label: "Last Refreshed", value: refreshStamp || "Loading" },
           { label: "Next Event", value: nextEvent ? `${displayDate(nextEvent.date)} - ${nextEvent.title}` : "No upcoming event" },
@@ -687,36 +744,16 @@ export default function QualityCalendarPage() {
       <ImsTabs tabs={viewTabs} active={activeView} onChange={setActiveView} ariaLabel="Quality calendar views" />
 
       {activeView === "dashboard" ? (
-        <div style={{ display: "grid", gap: "20px" }}>
-          <section style={kpiGridStyle}>
-            <QualityKpiCard title="Audit Dates" value={kpis.audits} accent={imsColours.blue} onClick={() => openFilteredRegister("Audit")} />
-            <QualityKpiCard title="NCR Dates" value={kpis.ncrs} accent={imsColours.dangerBright} onClick={() => openFilteredRegister("NCR")} />
-            <QualityKpiCard title="Audit Findings" value={kpis.findings} accent={imsColours.purple} onClick={() => openFilteredRegister("Audit Finding")} />
-            <QualityKpiCard title="Open Actions" value={kpis.actions} accent={imsColours.warning} onClick={() => openFilteredRegister("Quality Action")} />
-            <QualityKpiCard title="Overdue" value={kpis.overdue} accent={imsColours.dangerBright} onClick={() => openFilteredRegister("", "Overdue")} />
-            <QualityKpiCard title="Holidays / Events" value={kpis.manual} accent={imsColours.brand} onClick={() => openFilteredRegister(manualSourceFilter)} />
-          </section>
-
-          <section style={dashboardGridStyle}>
-            <ImsPanel title="Upcoming Quality Dates" subtitle="Next 30 days across NCRs, audits, findings, actions, and manual events.">
-              <div style={listStackStyle}>
-                {upcomingEvents.slice(0, 8).map((event) => (
-                  <EventListButton key={event.id} event={event} onClick={() => openEvent(event)} />
-                ))}
-                {!upcomingEvents.length ? <EmptyState text="No Quality calendar events due in the next 30 days." /> : null}
-              </div>
-            </ImsPanel>
-
-            <ImsPanel title="Management Attention" subtitle="Overdue NCR, finding, and Quality action dates highlighted from source records.">
-              <div style={listStackStyle}>
-                {overdueEvents.slice(0, 8).map((event) => (
-                  <EventListButton key={event.id} event={event} onClick={() => openEvent(event)} />
-                ))}
-                {!overdueEvents.length ? <EmptyState text="No overdue Quality calendar events." /> : null}
-              </div>
-            </ImsPanel>
-          </section>
-        </div>
+        <AgendaView
+          agenda={agenda}
+          hiddenTypes={hiddenTypes}
+          onToggleType={(type) => setHiddenTypes((current) => (current.includes(type) ? current.filter((item) => item !== type) : [...current, type]))}
+          showAllOverdue={showAllOverdue}
+          onShowAllOverdue={() => setShowAllOverdue(true)}
+          onOpen={openEvent}
+          onOpenOverdue={() => openFilteredRegister("", "Overdue")}
+          loading={loading}
+        />
       ) : null}
 
       {activeView === "calendar" ? (
@@ -729,7 +766,7 @@ export default function QualityCalendarPage() {
           </div>
           <MonthGrid
             cursor={monthCursor}
-            events={filteredEvents}
+            events={monthEvents}
             onDateSelect={setSelectedDateKey}
             onCreateDate={(dateKey) => {
               setCreateForm((current) => ({ ...current, start_date: dateKey, end_date: "" }));
@@ -756,10 +793,10 @@ export default function QualityCalendarPage() {
                 </ImsButton>
               </div>
               <div style={listStackStyle}>
-                {filteredEvents
+                {monthEvents
                   .filter((event) => event.date === selectedDateKey || (event.endDate && event.date <= selectedDateKey && event.endDate >= selectedDateKey))
                   .map((event) => <EventListButton key={event.id} event={event} onClick={() => openEvent(event)} />)}
-                {!filteredEvents.some((event) => event.date === selectedDateKey || (event.endDate && event.date <= selectedDateKey && event.endDate >= selectedDateKey)) ? (
+                {!monthEvents.some((event) => event.date === selectedDateKey || (event.endDate && event.date <= selectedDateKey && event.endDate >= selectedDateKey)) ? (
                   <EmptyState text="No Quality calendar items are logged on this date." />
                 ) : null}
               </div>
@@ -779,7 +816,7 @@ export default function QualityCalendarPage() {
               onToggleFilters={() => setShowFilters((value) => !value)}
               actions={<ImsButton variant="secondary" onClick={clearRegisterFilters}>Clear Filters</ImsButton>}
             >
-              <FilterSelect label="Type" value={sourceFilter} onChange={setSourceFilter} options={["NCR", "Audit", "Audit Finding", "Quality Action", manualSourceFilter, ...manualEventTypes]} emptyLabel="All Types" />
+              <FilterSelect label="Type" value={sourceFilter} onChange={setSourceFilter} options={["NCR", "Audit", "Audit Finding", "Quality Action", "MOC", "Document", manualSourceFilter, ...manualEventTypes]} emptyLabel="All Types" />
               <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter} options={[...new Set(events.map((event) => event.status).filter(Boolean))]} emptyLabel="All Statuses" />
               <FilterSelect label="Owner" value={ownerFilter} onChange={setOwnerFilter} options={[...new Set(events.map((event) => event.owner).filter(Boolean))]} emptyLabel="All Owners" />
             </ImsFilterPanel>
@@ -878,6 +915,127 @@ export default function QualityCalendarPage() {
         </ImsPanel>
       ) : null}
     </main>
+  );
+}
+
+const agendaTypes: Array<{ key: string; label: string }> = [
+  { key: "NCR", label: "NCR" },
+  { key: "Audit", label: "Audit" },
+  { key: "Audit Finding", label: "Finding" },
+  { key: "Quality Action", label: "Action" },
+  { key: "MOC", label: "MOC" },
+  { key: "Document", label: "Document" },
+  { key: "Event", label: "Event" },
+];
+
+function agendaTypeOf(event: CalendarEvent) {
+  return event.sourceKind === "manual" ? "Event" : event.source;
+}
+
+const OVERDUE_PREVIEW = 5;
+
+function AgendaView({
+  agenda,
+  hiddenTypes,
+  onToggleType,
+  showAllOverdue,
+  onShowAllOverdue,
+  onOpen,
+  onOpenOverdue,
+  loading,
+}: {
+  agenda: Agenda<CalendarEvent>;
+  hiddenTypes: string[];
+  onToggleType: (type: string) => void;
+  showAllOverdue: boolean;
+  onShowAllOverdue: () => void;
+  onOpen: (event: CalendarEvent) => void;
+  onOpenOverdue: () => void;
+  loading: boolean;
+}) {
+  const { counts } = agenda;
+  const overdueShown = showAllOverdue ? agenda.overdue : agenda.overdue.slice(0, OVERDUE_PREVIEW);
+  return (
+    <div style={{ display: "grid", gap: "16px" }}>
+      <div style={agendaTopStyle}>
+        <p style={{ margin: 0, fontWeight: 800, color: imsColours.ink }}>
+          {loading
+            ? "Loading the agenda..."
+            : `${counts.overdue} overdue${counts.overdue ? `, oldest ${counts.oldestOverdueDays} days` : ""}. ${counts.thisWeek} due this week, ${counts.next30} in the next 30 days.`}
+        </p>
+        <div style={chipRowStyle} role="group" aria-label="Show these types">
+          {agendaTypes.map((type) => {
+            const on = !hiddenTypes.includes(type.key);
+            return (
+              <button key={type.key} type="button" aria-pressed={on} style={{ ...typeChipStyle, opacity: on ? 1 : 0.45 }} onClick={() => onToggleType(type.key)}>
+                <span style={{ width: 9, height: 9, borderRadius: "999px", background: eventAccent(type.key as EventSource, "Scheduled") }} />
+                {type.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <section style={kpiGridStyle}>
+        <QualityKpiCard title="Overdue" value={counts.overdue} accent={imsColours.dangerBright} onClick={onOpenOverdue} />
+        <QualityKpiCard title="Due this week" value={counts.thisWeek} accent={imsColours.warning} />
+        <QualityKpiCard title="Due in 30 days" value={counts.next30} accent={imsColours.blue} />
+      </section>
+
+      <AgendaSection title="Overdue" tone="late" count={agenda.overdue.length} empty="Nothing overdue.">
+        {overdueShown.map((event) => <AgendaRow key={event.id} event={event} onOpen={onOpen} />)}
+        {!showAllOverdue && agenda.overdue.length > OVERDUE_PREVIEW ? (
+          <button type="button" style={agendaMoreStyle} onClick={onShowAllOverdue}>Show {agenda.overdue.length - OVERDUE_PREVIEW} more overdue items</button>
+        ) : null}
+      </AgendaSection>
+
+      <AgendaSection title="This week" count={agenda.thisWeek.length} empty="Nothing else due this week.">
+        {agenda.thisWeek.map((event) => <AgendaRow key={event.id} event={event} onOpen={onOpen} />)}
+      </AgendaSection>
+
+      <AgendaSection title="Next 30 days" count={counts.next30 - agenda.thisWeek.length} empty="Nothing else due in the next 30 days.">
+        {agenda.nextWeeks.map((week: AgendaWeek<CalendarEvent>) => (
+          <div key={week.start}>
+            <div style={agendaWeekStyle}>{week.label}</div>
+            {week.items.map((event) => <AgendaRow key={event.id} event={event} onOpen={onOpen} />)}
+          </div>
+        ))}
+      </AgendaSection>
+    </div>
+  );
+}
+
+function AgendaSection({ title, count, tone, empty, children }: { title: string; count: number; tone?: "late"; empty: string; children: ReactNode }) {
+  return (
+    <section style={agendaSectionStyle}>
+      <header style={{ ...agendaSectionHeadStyle, background: tone === "late" ? "#FDE3DF" : imsColours.brandSoft, color: tone === "late" ? "#B3200F" : imsColours.ink }}>
+        <strong>{title}</strong>
+        <span style={{ fontWeight: 700 }}>{count} item{count === 1 ? "" : "s"}</span>
+      </header>
+      {count ? children : <div style={{ padding: "14px", color: imsColours.slate }}>{empty}</div>}
+    </section>
+  );
+}
+
+function AgendaRow({ event, onOpen }: { event: CalendarEvent; onOpen: (event: CalendarEvent) => void }) {
+  const late = event.status === "Overdue";
+  return (
+    <div style={agendaRowStyle}>
+      <div>
+        <strong>{displayDate(event.date)}</strong>
+        <span style={{ ...mutedTextStyle, color: late ? "#B3200F" : imsColours.slate }}>{relativeDays(event.date)}</span>
+      </div>
+      <div style={{ minWidth: 0 }}>
+        <span style={{ width: 9, height: 9, borderRadius: "999px", display: "inline-block", marginRight: 8, background: eventAccent(event.source, event.status) }} />
+        <strong>{event.title}</strong>
+        <span style={mutedTextStyle}>{event.detail}</span>
+      </div>
+      <div style={agendaMetaStyle}>
+        {event.owner ? <span style={{ color: imsColours.slate, fontSize: "12px", fontWeight: 700 }}>{event.owner}</span> : null}
+        <SourcePill event={event} />
+        <ImsButton variant="secondary" onClick={() => onOpen(event)}>Open</ImsButton>
+      </div>
+    </div>
   );
 }
 
@@ -1045,6 +1203,8 @@ function Legend() {
     { source: "Audit", status: "Scheduled", label: "Audit" },
     { source: "Audit Finding", status: "Open", label: "Finding" },
     { source: "Quality Action", status: "Scheduled", label: "Action" },
+    { source: "MOC", status: "Scheduled", label: "MOC" },
+    { source: "Document", status: "Scheduled", label: "Document" },
     { source: "Holiday", status: "Scheduled", label: "Holiday" },
     { source: "Event", status: "Scheduled", label: "Event" },
   ];
@@ -1105,43 +1265,36 @@ function MonthGrid({
               </button>
             </div>
           ) : null}
-          <div style={{ display: "grid", gap: "5px", marginTop: "8px" }}>
-            {cell.events.slice(0, 4).map((event) => (
-              <button
-                key={event.id}
-                type="button"
-                style={calendarEventStyle}
-                onClick={(clickEvent) => {
-                  clickEvent.stopPropagation();
-                  onSelect(event);
-                }}
-              >
-                <span style={{ width: 8, height: 8, borderRadius: "999px", background: eventAccent(event.source, event.status), flex: "0 0 auto" }} />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{event.title}</span>
-              </button>
-            ))}
-            {cell.events.length > 4 ? (
-              <button type="button" style={moreEventsButtonStyle} onClick={() => onDateSelect(cell.key)}>
-                +{cell.events.length - 4} more
-              </button>
-            ) : null}
-          </div>
+          {cell.events.length ? (
+            <button type="button" style={calendarDotsButtonStyle} onClick={() => onDateSelect(cell.key)} title={cell.events.map((event) => event.title).join(", ")}>
+              {cell.events.slice(0, 8).map((event) => (
+                <span key={event.id} style={{ width: 9, height: 9, borderRadius: "999px", background: eventAccent(event.source, event.status) }} />
+              ))}
+              {cell.events.length > 8 ? <span style={mutedTextStyle}>+{cell.events.length - 8}</span> : <span style={dotCountStyle}>{cell.events.length}</span>}
+            </button>
+          ) : null}
         </div>
       ))}
     </div>
   );
 }
 
+const agendaTopStyle: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center", justifyContent: "space-between" };
+const chipRowStyle: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "8px" };
+const typeChipStyle: CSSProperties = { display: "inline-flex", alignItems: "center", gap: "6px", border: "1px solid #D0D0CE", borderRadius: "999px", padding: "6px 12px", background: imsColours.panel, color: imsColours.ink, fontWeight: 800, fontSize: "12px", cursor: "pointer" };
+const agendaSectionStyle: CSSProperties = { border: "1px solid #D0D0CE", borderRadius: "14px", overflow: "hidden", background: imsColours.panel };
+const agendaSectionHeadStyle: CSSProperties = { display: "flex", justifyContent: "space-between", gap: "12px", padding: "12px 14px" };
+const agendaWeekStyle: CSSProperties = { padding: "8px 14px 4px", fontSize: "11px", fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: imsColours.slate, borderTop: "1px solid #D0D0CE" };
+const agendaRowStyle: CSSProperties = { display: "grid", gridTemplateColumns: "minmax(96px, 120px) minmax(0, 1fr) auto", gap: "12px", alignItems: "center", padding: "10px 14px", borderTop: "1px solid #D0D0CE" };
+const agendaMetaStyle: CSSProperties = { display: "flex", gap: "8px", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap" };
+const agendaMoreStyle: CSSProperties = { width: "100%", border: 0, borderTop: "1px solid #D0D0CE", background: imsColours.panel, color: imsColours.brandDark, fontWeight: 900, padding: "12px 14px", textAlign: "left", cursor: "pointer" };
+const calendarDotsButtonStyle: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center", marginTop: "10px", border: 0, background: "transparent", padding: 0, cursor: "pointer" };
+const dotCountStyle: CSSProperties = { fontSize: "11px", fontWeight: 900, color: imsColours.slate };
+
 const kpiGridStyle: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
   gap: "16px",
-};
-
-const dashboardGridStyle: CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-  gap: "20px",
 };
 
 const formGridStyle: CSSProperties = {
