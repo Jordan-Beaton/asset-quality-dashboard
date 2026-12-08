@@ -30,6 +30,7 @@ import {
 import { ModuleSectionHeader } from "../../src/components/ModuleSectionHeader";
 import { QualityKpiCard } from "../../src/components/QualityKpiCard";
 import AuditYearPlanner from "../../src/components/AuditYearPlanner";
+import AuditFindingsBoard from "../../src/components/AuditFindingsBoard";
 import { QualityPageHero } from "../../src/components/QualityPageHero";
 import { useImsPermissions } from "../../src/components/ImsPermissions";
 import { ImsButton, ImsFilterPanel } from "../../src/components/ImsPrimitives";
@@ -753,6 +754,10 @@ function AuditsPageContent() {
   const [ncrOptions, setNcrOptions] = useState<AuditLinkOption[]>([]);
   const [actionOptions, setActionOptions] = useState<AuditLinkOption[]>([]);
   const [peopleOptions, setPeopleOptions] = useState<PeopleOption[]>([]);
+  // Chase history for findings. Stays empty, and the Chase button stays hidden, until scripts/sql/audit_finding_history.sql has been run.
+  const [findingChaseRows, setFindingChaseRows] = useState<Array<{ finding_id: string; created_at: string }>>([]);
+  const [findingChaseReady, setFindingChaseReady] = useState(false);
+  const [chasingFindingOwner, setChasingFindingOwner] = useState("");
   const [selectedNcrToAdd, setSelectedNcrToAdd] = useState("");
   const [selectedActionToAdd, setSelectedActionToAdd] = useState("");
   const programmeSectionRef = useRef<HTMLDivElement | null>(null);
@@ -1989,6 +1994,59 @@ function AuditsPageContent() {
     await loadAudits(false);
     setMessage(`${selectedAudit.audit_number} updated successfully.`);
     return true;
+  }
+
+  async function loadFindingChases() {
+    const { data, error } = await supabase
+      .from("audit_finding_history")
+      .select("finding_id,created_at")
+      .eq("event", "Chased")
+      .order("created_at", { ascending: false })
+      .limit(5000);
+    if (error) {
+      setFindingChaseReady(false);
+      return;
+    }
+    setFindingChaseRows((data || []) as Array<{ finding_id: string; created_at: string }>);
+    setFindingChaseReady(true);
+  }
+
+  useEffect(() => {
+    void loadFindingChases();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const lastFindingChaseByOwner = useMemo(() => {
+    const ownerByFinding = new Map(findings.map((finding) => [finding.id, finding.owner.trim().toLowerCase()]));
+    const latest: Record<string, string> = {};
+    for (const row of findingChaseRows) {
+      const owner = ownerByFinding.get(row.finding_id);
+      if (!owner) continue;
+      if (!latest[owner] || row.created_at > latest[owner]) latest[owner] = row.created_at;
+    }
+    return latest;
+  }, [findingChaseRows, findings]);
+
+  async function chaseFindingOwner(ownerName: string) {
+    if (!requireEditPermission("Chasing owners")) return;
+    const count = openFindings.filter((finding) => finding.owner.trim().toLowerCase() === ownerName.toLowerCase() && finding.due_date && getOverdueDays(finding.due_date) !== null && (getOverdueDays(finding.due_date) || 0) > 0).length;
+    if (!window.confirm(`Email ${ownerName} one reminder listing their ${count} overdue finding${count === 1 ? "" : "s"}?`)) return;
+    setChasingFindingOwner(ownerName);
+    try {
+      const response = await fetch("/api/audit-finding-chase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ownerName }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string; ownerName?: string; count?: number };
+      if (!response.ok) alert(result.error || "The reminder could not be sent.");
+      else setMessage(`Reminder emailed to ${result.ownerName || ownerName} about ${result.count ?? count} finding${(result.count ?? count) === 1 ? "" : "s"}.`);
+    } catch {
+      alert("The reminder could not be sent. Check your connection and try again.");
+    } finally {
+      setChasingFindingOwner("");
+      await loadFindingChases();
+    }
   }
 
   // Year planner actions: change one audit's status or month straight from the dashboard.
@@ -4741,6 +4799,25 @@ function AuditsPageContent() {
 
         {activeView === "findings" ? (
           <section style={openFindingsSectionStyle}>
+            {!isClosedFindingsView && !directFindingId ? (
+              <AuditFindingsBoard
+                findings={openFindings.map((finding) => ({
+                  id: finding.id,
+                  reference: finding.reference,
+                  audit_number: finding.audit_number,
+                  audit_title: finding.audit_title,
+                  category: finding.category,
+                  owner: finding.owner,
+                  due_date: finding.due_date,
+                  status: finding.status,
+                }))}
+                canEdit={canEditAudit}
+                chaseReady={findingChaseReady}
+                lastChaseByOwner={lastFindingChaseByOwner}
+                chasingOwner={chasingFindingOwner}
+                onChase={(ownerName) => void chaseFindingOwner(ownerName)}
+              />
+            ) : null}
             <SectionCard
               title={isClosedFindingsView ? "Closed Findings" : "Open Findings"}
               subtitle={
