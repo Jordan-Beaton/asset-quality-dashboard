@@ -440,7 +440,31 @@ export default function HseObservationsPage() {
     if (!requireEditPermission("Saving observation reviews")) return;
 
     setLoading(true);
-    const { error } = await supabase.from("hse_observations").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", selectedRecord.id);
+    // Closed By / Closed On are stamped automatically when the status moves to Closed, and cleared if it is reopened.
+    const stamp: Partial<ObservationRecord> = {};
+    if ("status" in payload) {
+      const nowClosed = isClosed(payload.status);
+      const wasClosed = isClosed(selectedRecord.status);
+      if (nowClosed && !wasClosed) {
+        let who = "";
+        try {
+          const { data: userData } = await supabase.auth.getUser();
+          const email = userData.user?.email || "";
+          if (email) {
+            const { data: person } = await supabase.from("people").select("name").ilike("email", email).maybeSingle();
+            who = (person?.name as string | undefined) || email;
+          }
+        } catch {
+          who = "";
+        }
+        stamp.closed_by = who || null;
+        stamp.closed_at = new Date().toISOString();
+      } else if (!nowClosed && wasClosed) {
+        stamp.closed_by = null;
+        stamp.closed_at = null;
+      }
+    }
+    const { error } = await supabase.from("hse_observations").update({ ...payload, ...stamp, updated_at: new Date().toISOString() }).eq("id", selectedRecord.id);
     if (error) {
       setMessage(`Update failed: ${error.message}`);
       setLoading(false);
