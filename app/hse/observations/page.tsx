@@ -924,7 +924,7 @@ function ObservationDetail({
   const historyRows = [
     { label: "Submitted", value: record.created_at ? formatDateTime(record.created_at) : "" },
     { label: "Last updated", value: record.updated_at ? formatDateTime(record.updated_at) : "" },
-    { label: "Closed", value: record.closed_at ? `${formatDateTime(record.closed_at)}${record.closed_by ? ` by ${record.closed_by}` : ""}` : "" },
+    { label: "Closed", value: record.closed_at ? `${formatDateTime(record.closed_at)}${record.closed_by ? ` by ${record.closed_by}` : ""}` : record.closed_by ? `Date not recorded, by ${record.closed_by}` : closed ? "Date not recorded" : "" },
   ].filter((row) => row.value);
 
   const createActionControl = canCreateAction ? (
