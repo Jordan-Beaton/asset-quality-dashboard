@@ -204,7 +204,7 @@ type NcrImportPreview = { ncrId: string; file: File; fields: NcrImportFields };
 type NcrSortKey = "number" | "severity" | "status" | "due_date";
 type SortDirection = "asc" | "desc";
 type NcrQuickFilter = "" | "Open" | "In Progress" | "Closed" | "Overdue" | "DueSoon" | "All";
-type NcrWorkspaceView = "dashboard" | "register" | "create" | "import" | "reports";
+type NcrWorkspaceView = "dashboard" | "register" | "suppliers" | "create" | "import" | "reports";
 
 type NcrImportRow = {
   rowNumber: number;
@@ -230,6 +230,7 @@ type NcrImportRow = {
 const ncrWorkspaceViews: { id: NcrWorkspaceView; label: string }[] = [
   { id: "dashboard", label: "Dashboard" },
   { id: "register", label: "NCR Register" },
+  { id: "suppliers", label: "Suppliers" },
   { id: "create", label: "Create NCR" },
   { id: "import", label: "Import" },
   { id: "reports", label: "Reports" },
@@ -240,6 +241,7 @@ function parseNcrWorkspaceView(value: string | null): NcrWorkspaceView | null {
   const normalised = value.trim().toLowerCase();
   if (normalised === "dashboard") return "dashboard";
   if (normalised === "register" || normalised === "ncr-register") return "register";
+  if (normalised === "suppliers" || normalised === "supplier") return "suppliers";
   if (normalised === "create" || normalised === "create-ncr") return "create";
   if (normalised === "import") return "import";
   if (normalised === "reports") return "reports";
@@ -319,6 +321,57 @@ function dueState(date: string | null | undefined) {
 // A closed record is finished, so it is never overdue or due soon.
 function rowDueState(row: { status: string; due_date: string | null | undefined }) {
   return (row.status || "") === "Closed" ? "none" : dueState(row.due_date);
+}
+
+const DAY_MS_REG = 86400000;
+const NCR_STALE_DAYS = 14;
+const NCR_CHASE_GAP_DAYS = 7;
+
+function ncrAgeDays(row: { created_at?: string | null; closed_at?: string | null; status: string }) {
+  if (!row.created_at) return null;
+  const start = new Date(row.created_at).getTime();
+  const closedAt = row.closed_at ? new Date(row.closed_at).getTime() : NaN;
+  const end = row.status === "Closed" && !Number.isNaN(closedAt) ? closedAt : Date.now();
+  if (Number.isNaN(start)) return null;
+  return Math.max(0, Math.floor((end - start) / DAY_MS_REG));
+}
+
+function daysAgoLabel(value: string | null | undefined) {
+  if (!value) return "";
+  const days = Math.floor((Date.now() - new Date(value).getTime()) / DAY_MS_REG);
+  if (Number.isNaN(days)) return "";
+  if (days <= 0) return "today";
+  return days === 1 ? "1 day ago" : `${days} days ago`;
+}
+
+type NcrListView = "" | "overdue" | "week" | "owner" | "mine" | "stale";
+const NCR_LIST_VIEWS: Array<{ key: NcrListView; label: string; hint: string }> = [
+  { key: "", label: "All", hint: "Every NCR shown by the filters" },
+  { key: "overdue", label: "Overdue", hint: "Open NCRs past their due date" },
+  { key: "week", label: "Due in 7 days", hint: "Open NCRs due within the next 7 days" },
+  { key: "owner", label: "Owner needed", hint: "Open NCRs with no named person as owner" },
+  { key: "mine", label: "Mine", hint: "Open NCRs where you are the owner" },
+  { key: "stale", label: `Quiet ${NCR_STALE_DAYS}+ days`, hint: `Open NCRs with nothing logged for ${NCR_STALE_DAYS} days or more` },
+];
+
+type NcrExtraRow = [string, string, string, string];
+
+// Extra detail rows for the NCR report header, from the new record fields. Empty rows are left out.
+// Cost and internal hours are for internal reports only; the external-facing version never carries them.
+function ncrExtraDetailRows(row: CombinedRow, external: boolean): NcrExtraRow[] {
+  const pairs: Array<[[string, string], [string, string]]> = [
+    [["Supplier", row.supplier], ["Raised By", row.raised_by]],
+    [["Disposition", row.disposition], ["Quantity Affected", row.quantity_affected]],
+    [["Contained By", row.containment_by], ["Contained On", row.containment_on ? formatDate(row.containment_on) : ""]],
+    [["Repeat Of", row.repeat_of], ["Effectiveness Check", row.effectiveness_check]],
+    [["Checked By", row.effectiveness_checker], ["", ""]],
+    ...(external
+      ? []
+      : ([[["Internal Hours", row.internal_hours], ["Cost", row.cost_amount ? Number(row.cost_amount).toLocaleString("en-GB", { maximumFractionDigits: 2 }) : ""]]] as Array<[[string, string], [string, string]]>)),
+  ];
+  return pairs
+    .filter(([a, b]) => (a[1] || "").trim() || (b[1] || "").trim())
+    .map(([a, b]) => [a[0], (a[1] || "").trim(), b[0], (b[1] || "").trim()] as NcrExtraRow);
 }
 
 function getSeverityTone(severity: string) {
@@ -922,6 +975,11 @@ function NcrCapaPageContent() {
   const [ncrHistoryReady, setNcrHistoryReady] = useState(false);
   const [chasing, setChasing] = useState(false);
   const actorNameRef = useRef<string | null>(null);
+  const [myName, setMyName] = useState("");
+  const [activityByNcr, setActivityByNcr] = useState<Record<string, { event: string; at: string }>>({});
+  const [lastChaseByNcr, setLastChaseByNcr] = useState<Record<string, string>>({});
+  const [activityReady, setActivityReady] = useState(false);
+  const [bulkChasing, setBulkChasing] = useState(false);
   const [selectedId, setSelectedId] = useUrlState("selected", "");
   const selectedDetailRef = useRef<HTMLDivElement | null>(null);
   const [refreshStamp, setRefreshStamp] = useState<string>("");
@@ -938,6 +996,7 @@ function NcrCapaPageContent() {
     setSearchValue(value);
   }
   const [statusFilter, setStatusFilter] = useUrlState("status", "All");
+  const [listView, setListView] = useUrlState<NcrListView>("list", "", ["", "overdue", "week", "owner", "mine", "stale"]);
   const [severityFilter, setSeverityFilter] = useUrlState("severity", "All");
   const [sourceFilter, setSourceFilter] = useUrlState("source", "All");
   const [projectFilter, setProjectFilter] = useUrlState("project", "All");
@@ -1206,6 +1265,7 @@ function NcrCapaPageContent() {
     if (!events.length) return;
     const actor = await currentPersonName();
     await supabase.from("ncr_history").insert(events.map((item) => ({ ncr_id: ncrId, event: item.event, detail: item.detail || null, actor })));
+    void loadRegisterActivity();
   }
 
   async function chaseOwner(record: CombinedRow) {
@@ -1231,7 +1291,46 @@ function NcrCapaPageContent() {
     } finally {
       setChasing(false);
       await loadNcrHistory(record.id);
+      void loadRegisterActivity();
     }
+  }
+
+  // Chases every overdue NCR currently shown that has a named person as owner and has not been chased in the last 7 days.
+  async function chaseOverdueShown() {
+    if (!requireEditPermission("Chasing owners")) return;
+    const targets = filteredRows.filter((row) => {
+      if (row.type !== "NCR" || row.status === "Closed" || rowDueState(row) !== "overdue") return false;
+      if (!row.owner.trim() || /\bteam\b/i.test(row.owner)) return false;
+      const last = lastChaseByNcr[row.id];
+      return !last || Date.now() - new Date(last).getTime() >= NCR_CHASE_GAP_DAYS * DAY_MS_REG;
+    });
+    if (targets.length === 0) {
+      alert("Nothing to chase: every overdue NCR shown either has no named owner or was chased in the last 7 days.");
+      return;
+    }
+    const owners = Array.from(new Set(targets.map((row) => row.owner.trim())));
+    const preview = targets.slice(0, 12).map((row) => `${row.number} - ${row.owner}`).join("\n");
+    const more = targets.length > 12 ? `\n...and ${targets.length - 12} more` : "";
+    if (!window.confirm(`Email a reminder about ${targets.length} overdue NCR${targets.length === 1 ? "" : "s"} to ${owners.length} owner${owners.length === 1 ? "" : "s"}?\n\n${preview}${more}\n\nEach NCR is chased once. Nothing repeats automatically.`)) return;
+    setBulkChasing(true);
+    let sent = 0;
+    const failed: string[] = [];
+    for (const row of targets) {
+      try {
+        const response = await fetch("/api/ncr-chase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ncrId: row.id }),
+        });
+        if (response.ok) sent += 1;
+        else failed.push(row.number);
+      } catch {
+        failed.push(row.number);
+      }
+    }
+    setBulkChasing(false);
+    await loadRegisterActivity();
+    setMessage(`Reminders emailed for ${sent} NCR${sent === 1 ? "" : "s"}${failed.length ? `; could not send for ${failed.join(", ")}` : ""}.`);
   }
 
   // The new record fields only appear once scripts/sql/ncr_record_extras.sql has been run (the columns then exist on every row).
@@ -1486,6 +1585,100 @@ function NcrCapaPageContent() {
     return [currentOwner, ...peopleNameOptions];
   }, [editRow?.owner, peopleNameOptions]);
 
+  const supplierSummary = useMemo(() => {
+    const groups = new Map<string, CombinedRow[]>();
+    let withoutSupplier = 0;
+    for (const row of combinedRows) {
+      if (row.type !== "NCR") continue;
+      const name = (row.supplier || "").trim();
+      if (!name) {
+        withoutSupplier += 1;
+        continue;
+      }
+      const key = name.toLowerCase();
+      groups.set(key, [...(groups.get(key) || []), row]);
+    }
+    const rows = Array.from(groups.values()).map((items) => {
+      const open = items.filter((row) => row.status !== "Closed");
+      const closed = items.filter((row) => row.status === "Closed");
+      const closeDays = closed.map((row) => ncrAgeDays(row)).filter((value): value is number => value !== null);
+      const causeCounts = new Map<string, number>();
+      for (const row of items) {
+        const cause = (row.root_cause_category || "").trim();
+        if (cause) causeCounts.set(cause, (causeCounts.get(cause) || 0) + 1);
+      }
+      const topCause = Array.from(causeCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+      const costTotal = items.reduce((sum, row) => sum + (toNumberOrNull(row.cost_amount) || 0), 0);
+      const repeats = items.filter((row) => (row.repeat_of || "").trim()).length;
+      return {
+        name: items[0].supplier.trim(),
+        total: items.length,
+        open: open.length,
+        overdue: open.filter((row) => rowDueState(row) === "overdue").length,
+        high: items.filter((row) => getSeverityDisplay(row.severity) === "High").length,
+        repeats,
+        avgCloseDays: closeDays.length ? Math.round(closeDays.reduce((a, b) => a + b, 0) / closeDays.length) : null,
+        topCause: topCause ? `${topCause[0]} (${topCause[1]})` : "-",
+        costTotal,
+      };
+    });
+    rows.sort((a, b) => b.open - a.open || b.total - a.total || a.name.localeCompare(b.name));
+    return { rows, withoutSupplier };
+  }, [combinedRows]);
+
+  const ncrRegisterGrid = activityReady ? "1fr 2.2fr 0.8fr 1.1fr 0.9fr 0.9fr 0.5fr 1.2fr" : "1.1fr 2.3fr 1fr 1fr 1fr 1.1fr 0.5fr";
+
+  function rowMatchesView(row: CombinedRow, view: NcrListView) {
+    if (!view) return true;
+    if (row.type !== "NCR" || row.status === "Closed") return false;
+    if (view === "overdue") return rowDueState(row) === "overdue";
+    if (view === "week") return rowDueState(row) === "soon";
+    if (view === "owner") return !row.owner.trim() || /\bteam\b/i.test(row.owner);
+    if (view === "mine") return Boolean(myName) && row.owner.trim().toLowerCase() === myName.toLowerCase();
+    if (view === "stale") {
+      if (!activityReady) return false;
+      const last = activityByNcr[row.id]?.at || row.created_at || "";
+      return last ? Date.now() - new Date(last).getTime() >= NCR_STALE_DAYS * DAY_MS_REG : false;
+    }
+    return true;
+  }
+
+  const viewCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const view of NCR_LIST_VIEWS) {
+      counts[view.key] = view.key ? combinedRows.filter((row) => rowMatchesView(row, view.key)).length : 0;
+    }
+    return counts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [combinedRows, myName, activityByNcr, activityReady]);
+
+  async function loadRegisterActivity() {
+    const { data, error } = await supabase
+      .from("ncr_history")
+      .select("ncr_id,event,created_at")
+      .order("created_at", { ascending: false })
+      .limit(5000);
+    if (error) {
+      setActivityReady(false);
+      return;
+    }
+    const latest: Record<string, { event: string; at: string }> = {};
+    const chased: Record<string, string> = {};
+    for (const item of (data || []) as Array<{ ncr_id: string; event: string; created_at: string }>) {
+      if (!latest[item.ncr_id]) latest[item.ncr_id] = { event: item.event, at: item.created_at };
+      if (item.event === "Chased" && !chased[item.ncr_id]) chased[item.ncr_id] = item.created_at;
+    }
+    setActivityByNcr(latest);
+    setLastChaseByNcr(chased);
+    setActivityReady(true);
+  }
+
+  useEffect(() => {
+    void loadRegisterActivity();
+    void currentPersonName().then((name) => setMyName(name || ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const filteredRows = useMemo(() => {
     const filtered = combinedRows.filter((row) => {
       const q = search.trim().toLowerCase();
@@ -1541,6 +1734,7 @@ function NcrCapaPageContent() {
         (ncrQuickFilter === "Overdue" && rowDueState(row) === "overdue") ||
         (ncrQuickFilter === "DueSoon" && rowDueState(row) === "soon");
 
+      const matchesView = activeLogTab !== "NCR" || rowMatchesView(row, listView);
       const attention = rowDueState(row) === "overdue" || row.status === "Open";
       const matchesAttention = !showAttentionOnly || attention;
 
@@ -1558,6 +1752,7 @@ function NcrCapaPageContent() {
         matchesOverdueOnly &&
         matchesQuickFilter &&
         matchesClosedVisibility &&
+        matchesView &&
         matchesAttention
       );
     });
@@ -1624,6 +1819,10 @@ function NcrCapaPageContent() {
     showAttentionOnly,
     activeLogTab,
     ncrSort,
+    listView,
+    myName,
+    activityByNcr,
+    activityReady,
   ]);
 
   function clearFilters() {
@@ -2699,6 +2898,7 @@ function NcrCapaPageContent() {
           ["Title", reportRow.title || "", "Severity", getSeverityDisplay(reportRow.severity)],
           ["Source Type", reportRow.source_type || "", "Project", reportRow.project || ""],
           ["Owner", reportRow.owner || "", "Due Date", formatDate(reportRow.due_date)],
+          ...ncrExtraDetailRows(reportRow, externalFacingPdf),
         ],
         styles: {
           font: "helvetica",
@@ -3129,6 +3329,7 @@ function NcrCapaPageContent() {
           ["Title", reportRow.title || "", "Severity", getSeverityDisplay(reportRow.severity)],
           ["Source Type", reportRow.source_type || "", "Project", reportRow.project || ""],
           ["Owner", reportRow.owner || "", "Due Date", formatDate(reportRow.due_date)],
+          ...ncrExtraDetailRows(reportRow, externalFacingPdf),
         ]),
         wordHeading("A. NCR DETAILS"),
         ...wordParagraphBox("Issue / Description", reportRow.description),
@@ -4649,6 +4850,7 @@ function NcrCapaPageContent() {
         ...(isNcrTab && sourceFilter !== "All" ? [`Source type: ${sourceFilter}`] : []),
         ...(projectFilter !== "All" ? [`Project: ${projectFilter}`] : []),
         ...(ncrQuickFilter ? [`Quick filter: ${ncrQuickFilter}`] : []),
+        ...(isNcrTab && listView ? [`View: ${NCR_LIST_VIEWS.find((view) => view.key === listView)?.label || listView}`] : []),
         ...(showAttentionOnly ? ["Needs attention only"] : []),
         ...(linkedOverdueOnly ? ["Overdue only"] : []),
         ...(linkedDueWindow > 0 ? [`Due within ${linkedDueWindow} days`] : []),
@@ -4686,6 +4888,19 @@ function NcrCapaPageContent() {
             { header: "Corrective Action", width: 50, value: (row) => row.corrective_action },
             { header: "Supplier / Client Response", width: 50, value: (row) => row.supplier_response },
             { header: "Acknowledgement / Contact", width: 36, value: (row) => row.supplier_acknowledgement },
+            { header: "Supplier", width: 22, value: (row) => row.supplier },
+            { header: "Raised By", width: 20, value: (row) => row.raised_by },
+            { header: "Disposition", width: 18, value: (row) => row.disposition },
+            { header: "Quantity Affected", width: 18, value: (row) => row.quantity_affected },
+            { header: "Contained By", width: 20, value: (row) => row.containment_by },
+            { header: "Contained On", width: 13, value: (row) => dateOrBlank(row.containment_on) },
+            { header: "Repeat Of", width: 14, value: (row) => row.repeat_of },
+            { header: "Effectiveness Check", width: 20, value: (row) => row.effectiveness_check },
+            { header: "Checked By", width: 20, value: (row) => row.effectiveness_checker },
+            { header: "Internal Hours", width: 12, value: (row) => (row.internal_hours === "" ? "" : Number(row.internal_hours)) },
+            { header: "Cost", width: 12, value: (row) => (row.cost_amount === "" ? "" : Number(row.cost_amount)) },
+            { header: "Age (days)", width: 11, value: (row) => ncrAgeDays(row) ?? "" },
+            { header: "Last Chased", width: 13, value: (row) => dateOrBlank(lastChaseByNcr[row.id] || "") },
             { header: "Evidence Files", width: 10, value: (row) => evidenceCountMap.get(`${row.type}-${row.id}`) || 0 },
           ],
         });
@@ -5692,6 +5907,46 @@ function NcrCapaPageContent() {
             </div>
           </ImsFilterPanel>
 
+          {activeLogTab === "NCR" ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "0 0 10px" }}>
+              {NCR_LIST_VIEWS.filter((view) => view.key !== "stale" || activityReady).map((view) => {
+                const active = listView === view.key;
+                return (
+                  <button
+                    key={view.key || "all"}
+                    type="button"
+                    title={view.hint}
+                    aria-pressed={active}
+                    onClick={() => setListView(view.key)}
+                    style={{
+                      border: "1px solid " + (active ? "#005670" : "#D0D0CE"),
+                      background: active ? "#005670" : "#FFFFFF",
+                      color: active ? "#FFFFFF" : "#000000",
+                      borderRadius: 999,
+                      padding: "6px 12px",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {view.label}
+                    {view.key ? <span style={{ marginLeft: 6, opacity: 0.8 }}>{viewCounts[view.key] ?? 0}</span> : null}
+                  </button>
+                );
+              })}
+              {activityReady && canEditNcr ? (
+                <ImsButton
+                  variant="secondary"
+                  onClick={() => void chaseOverdueShown()}
+                  disabled={bulkChasing}
+                  title="Email a reminder to the named owner of each overdue NCR shown, skipping any chased in the last 7 days"
+                >
+                  {bulkChasing ? "Sending..." : "Chase overdue shown"}
+                </ImsButton>
+              ) : null}
+            </div>
+          ) : null}
+
           <div style={tableInfoRowStyle}>
             Showing <strong>{filteredRows.length}</strong> of <strong>{kpis.totalNcrs}</strong> NCR records for {yearFilter}
             {(() => {
@@ -5707,7 +5962,7 @@ function NcrCapaPageContent() {
             <div style={emptyBoardStyle}>No matching records found.</div>
           ) : (
             <div className="ims-register-shell" style={registerTableWrapStyle}>
-              <div className="ims-register-head" style={registerHeadStyle}>
+              <div className="ims-register-head" style={activeLogTab === "NCR" ? { ...registerHeadStyle, gridTemplateColumns: ncrRegisterGrid } : registerHeadStyle}>
                 {activeLogTab === "NCR" ? (
                   <>
                     <button type="button" style={sortableHeaderButtonStyle} onClick={() => toggleNcrSort("number")}>
@@ -5724,6 +5979,8 @@ function NcrCapaPageContent() {
                     <button type="button" style={sortableHeaderButtonStyle} onClick={() => toggleNcrSort("status")}>
                       {ncrSortLabel("status", "Status")}
                     </button>
+                    <div title="Days since the NCR was raised (to closure, if closed)">Age</div>
+                    {activityReady ? <div>Last activity</div> : null}
                   </>
                 ) : (
                   <>
@@ -5754,6 +6011,7 @@ function NcrCapaPageContent() {
                       onClick={() => selectRowAndScroll(row)}
                       style={{
                         ...registerRowStyle,
+                        ...(activeLogTab === "NCR" ? { gridTemplateColumns: ncrRegisterGrid } : {}),
                         background: active ? "#eef7f8" : "#ffffff",
                       }}
                     >
@@ -5823,6 +6081,15 @@ function NcrCapaPageContent() {
                       ) : (
                         <div style={registerSimpleTextStyle}>{row.linked_to || "-"}</div>
                       )}
+
+                      {activeLogTab === "NCR" ? (
+                        <div style={registerSimpleTextStyle}>{(() => { const age = ncrAgeDays(row); return age === null ? "-" : `${age}d`; })()}</div>
+                      ) : null}
+                      {activeLogTab === "NCR" && activityReady ? (
+                        <div style={registerSimpleTextStyle} title={activityByNcr[row.id] ? `${activityByNcr[row.id].event}, ${formatDate(activityByNcr[row.id].at)}` : "Nothing logged yet"}>
+                          {activityByNcr[row.id] ? `${activityByNcr[row.id].event} ${daysAgoLabel(activityByNcr[row.id].at)}` : "-"}
+                        </div>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -6148,6 +6415,69 @@ function NcrCapaPageContent() {
           </div>
         )) : null}
       </section>
+      ) : null}
+
+      {activeWorkspaceView === "suppliers" ? (
+        <section style={reportsGridStyle}>
+          <SectionCard
+            title="Suppliers"
+            subtitle="Which suppliers raise the most NCRs, how many are still open, and what keeps going wrong. Select a supplier to see its NCRs in the register."
+          >
+            {supplierSummary.rows.length === 0 ? (
+              <div style={emptyBoardStyle}>
+                No NCRs have a supplier named yet. Add the supplier when you raise an NCR (the box remembers names you have typed before) and this page fills in.
+              </div>
+            ) : (
+              <div className="ims-register-shell" style={registerTableWrapStyle}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                  <thead>
+                    <tr>
+                      {["Supplier", "NCRs", "Open", "Overdue", "High", "Repeats", "Avg days to close", "Most common cause", "Cost"].map((heading) => (
+                        <th key={heading} style={{ textAlign: "left", padding: "10px 12px", background: "#005670", color: "#FFFFFF", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>
+                          {heading}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {supplierSummary.rows.map((item) => (
+                      <tr
+                        key={item.name}
+                        tabIndex={0}
+                        style={{ cursor: "pointer", borderBottom: "1px solid #D0D0CE" }}
+                        title={`Show ${item.name} NCRs in the register`}
+                        onClick={() => {
+                          setListView("");
+                          setShowClosedNcrs(true);
+                          setSearch(item.name);
+                          setActiveWorkspaceView("register");
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") (event.currentTarget as HTMLElement).click();
+                        }}
+                      >
+                        <td style={{ padding: "10px 12px", fontWeight: 800 }}>{item.name}</td>
+                        <td style={{ padding: "10px 12px" }}>{item.total}</td>
+                        <td style={{ padding: "10px 12px" }}>{item.open}</td>
+                        <td style={{ padding: "10px 12px", color: item.overdue ? "#F93822" : "#000000", fontWeight: item.overdue ? 800 : 400 }}>{item.overdue}</td>
+                        <td style={{ padding: "10px 12px" }}>{item.high}</td>
+                        <td style={{ padding: "10px 12px" }}>{item.repeats}</td>
+                        <td style={{ padding: "10px 12px" }}>{item.avgCloseDays === null ? "-" : item.avgCloseDays}</td>
+                        <td style={{ padding: "10px 12px" }}>{item.topCause}</td>
+                        <td style={{ padding: "10px 12px" }}>{item.costTotal ? item.costTotal.toLocaleString("en-GB", { maximumFractionDigits: 0 }) : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {supplierSummary.withoutSupplier > 0 ? (
+              <div style={{ ...tableInfoRowStyle, marginTop: 10 }}>
+                {supplierSummary.withoutSupplier} NCR{supplierSummary.withoutSupplier === 1 ? " has" : "s have"} no supplier named, so {supplierSummary.withoutSupplier === 1 ? "it is" : "they are"} not counted here. Add the supplier on the NCR record to include {supplierSummary.withoutSupplier === 1 ? "it" : "them"}.
+              </div>
+            ) : null}
+          </SectionCard>
+        </section>
       ) : null}
 
       {activeWorkspaceView === "reports" ? (
