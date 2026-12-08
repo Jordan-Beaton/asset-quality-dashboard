@@ -63,6 +63,9 @@ const FINDING_SEVERITY_FILTER_VALUES: readonly (FindingSeverity | "All")[] = ["A
 const SORT_KEY_VALUES: readonly SortKey[] = ["audit_month", "audit_number", "title", "audit_type", "lead_auditor", "findings"];
 const AUDIT_WORKSPACE_VIEW_VALUES: readonly (AuditWorkspaceView | "")[] = ["", "dashboard", "programme", "create", "findings", "reports"];
 
+// Scope, closing meeting notes and conclusion. null until scripts/sql/audit_record_extras.sql has been run.
+type AuditExtras = { scope: string; closing_notes: string; conclusion: string };
+
 type AuditRecord = {
   id: string;
   audit_number: string;
@@ -90,6 +93,7 @@ type AuditRecord = {
   report_uploaded_at: string;
   report_url: string;
   report_storage_path: string;
+  extras: AuditExtras | null;
 };
 
 type FindingRecord = {
@@ -215,6 +219,16 @@ function createEmptyFinding(): FindingForm {
   };
 }
 
+const FINDING_DUE_DAYS: Record<string, number> = { Major: 30, Minor: 60, OFI: 90, OBS: 90 };
+
+// A suggested due date from today, by finding class. Only a suggestion: the person can pick any date.
+function suggestedFindingDueDate(category: string) {
+  const days = FINDING_DUE_DAYS[category] ?? 60;
+  const due = new Date();
+  due.setDate(due.getDate() + days);
+  return { date: `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")}`, days };
+}
+
 function createDefaultAuditRecord(form?: Partial<AuditRecord>): AuditRecord {
   return {
     id: form?.id || "",
@@ -238,6 +252,7 @@ function createDefaultAuditRecord(form?: Partial<AuditRecord>): AuditRecord {
     report_uploaded_at: form?.report_uploaded_at || "",
     report_url: form?.report_url || "",
     report_storage_path: form?.report_storage_path || "",
+    extras: form?.extras ?? null,
   };
 }
 
@@ -748,6 +763,7 @@ function AuditsPageContent() {
 
   const [form, setForm] = useState<AuditForm>(createEmptyAudit());
   const [detailForm, setDetailForm] = useState<AuditForm>(createEmptyAudit());
+  const [extrasForm, setExtrasForm] = useState<AuditExtras>({ scope: "", closing_notes: "", conclusion: "" });
   const [findingForm, setFindingForm] = useState<FindingForm>(createEmptyFinding());
   const [openFindingForm, setOpenFindingForm] = useState<FindingRecord | null>(null);
 
@@ -908,6 +924,10 @@ function AuditsPageContent() {
         report_file_size: linkedFile?.file_size ?? null,
         report_uploaded_at: linkedFile?.uploaded_at || "",
         report_storage_path: linkedFile?.file_path || "",
+        extras:
+          "scope" in row
+            ? { scope: String(row.scope || ""), closing_notes: String(row.closing_notes || ""), conclusion: String(row.conclusion || "") }
+            : null,
       });
     });
 
@@ -1017,6 +1037,7 @@ function AuditsPageContent() {
       certification_body: selectedAudit.certification_body,
       location: selectedAudit.location,
     });
+    setExtrasForm(selectedAudit.extras || { scope: "", closing_notes: "", conclusion: "" });
     setSelectedNcrToAdd("");
     setSelectedActionToAdd("");
     setShowFindingForm(false);
@@ -1594,6 +1615,29 @@ function AuditsPageContent() {
   // Everything the audit record screen needs, worked out from the saved audit, its findings and its files.
   // The audit has no checklist-sent, frequency-outcome or closure-date column of its own: the frequency outcome is worked out
   // from the findings, and closure dates live on the findings. The Word loop is optional, so nothing here depends on it.
+  // Earlier audits of the same auditee, so the history is in front of the lead auditor while planning.
+  const previousAuditsOfAuditee = useMemo(() => {
+    if (!selectedAudit) return [];
+    const auditee = selectedAudit.auditee.trim().toLowerCase();
+    if (!auditee) return [];
+    return audits
+      .filter((audit) => audit.id !== selectedAudit.id && audit.auditee.trim().toLowerCase() === auditee)
+      .map((audit) => {
+        const rows = findings.filter((finding) => finding.audit_id === audit.id);
+        return {
+          id: audit.id,
+          number: audit.audit_number,
+          title: audit.title,
+          when: audit.audit_date ? formatDate(audit.audit_date) : formatMonth(audit.audit_month),
+          total: rows.length,
+          open: rows.filter((finding) => finding.status !== "Closed").length,
+          sort: audit.audit_date || audit.audit_month || "",
+        };
+      })
+      .sort((a, b) => b.sort.localeCompare(a.sort))
+      .slice(0, 5);
+  }, [audits, findings, selectedAudit]);
+
   const auditWorkbench = (() => {
     const audit = selectedAudit;
     const scoped = selectedFindings;
@@ -1704,6 +1748,11 @@ function AuditsPageContent() {
           { label: "Form ref", value: getAuditDocumentNumber(audit.audit_type) },
         ],
       },
+      ...(audit.extras
+        ? [
+            { heading: "Scope", rows: [{ label: "Scope and objectives", value: extrasForm.scope, step: "plan" }] },
+          ]
+        : []),
       {
         heading: "Findings summary",
         rows: [
@@ -1730,6 +1779,17 @@ function AuditsPageContent() {
               }))),
         ],
       },
+      ...(audit.extras
+        ? [
+            {
+              heading: "Closing meeting and conclusion",
+              rows: [
+                { label: "Closing meeting notes", value: extrasForm.closing_notes, step: "closeout" },
+                { label: "Overall conclusion", value: extrasForm.conclusion, step: "closeout" },
+              ],
+            },
+          ]
+        : []),
       {
         heading: "Outcome",
         rows: [
@@ -1983,6 +2043,9 @@ function AuditsPageContent() {
         procedure_reference: targetForm.procedure_reference.trim() || null,
         certification_body: targetForm.certification_body.trim() || null,
         location: targetForm.location.trim() || null,
+        ...(selectedAudit.extras
+          ? { scope: extrasForm.scope.trim() || null, closing_notes: extrasForm.closing_notes.trim() || null, conclusion: extrasForm.conclusion.trim() || null }
+          : {}),
       })
       .eq("id", selectedAudit.id);
 
@@ -5615,6 +5678,33 @@ function AuditsPageContent() {
                       />
                     </Field>
                   </div>
+
+                  {selectedAudit.extras ? (
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <Field label="Scope and objectives">
+                        <textarea
+                          value={extrasForm.scope}
+                          onChange={(e) => setExtrasForm((prev) => ({ ...prev, scope: e.target.value }))}
+                          style={textareaStyle}
+                          placeholder="What this audit covers and what it is meant to find out"
+                        />
+                      </Field>
+                    </div>
+                  ) : null}
+
+                  {previousAuditsOfAuditee.length > 0 ? (
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <Field label="Previous audits of this auditee">
+                        <div style={{ background: "#F4F8F8", border: "1px solid #D0D0CE", borderRadius: 10, padding: "8px 12px", fontSize: 13, display: "grid", gap: 4 }}>
+                          {previousAuditsOfAuditee.map((item) => (
+                            <div key={item.id}>
+                              <strong>{item.number}</strong> {item.title} ({item.when}): {item.total} finding{item.total === 1 ? "" : "s"}, {item.open} still open
+                            </div>
+                          ))}
+                        </div>
+                      </Field>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div style={detailButtonRowStyle}>
@@ -5780,6 +5870,19 @@ function AuditsPageContent() {
                           onChange={(e) => setFindingForm((prev) => ({ ...prev, due_date: e.target.value }))}
                           style={inputStyle}
                         />
+                        {(() => {
+                          const suggestion = suggestedFindingDueDate(findingForm.category);
+                          return findingForm.due_date === suggestion.date ? null : (
+                            <button
+                              type="button"
+                              onClick={() => setFindingForm((prev) => ({ ...prev, due_date: suggestion.date }))}
+                              style={{ marginTop: 6, font: "inherit", fontSize: 12, fontWeight: 700, background: "none", border: "none", padding: 0, color: "#005670", cursor: "pointer", textAlign: "left" }}
+                              title={`Suggested: ${suggestion.days} days for a ${findingForm.category} finding. Pick any other date if you agree something else.`}
+                            >
+                              Use {formatDate(suggestion.date)} ({suggestion.days} days for {findingForm.category})
+                            </button>
+                          );
+                        })()}
                       </Field>
 
                       <Field label="Closure Date">
@@ -5998,6 +6101,38 @@ function AuditsPageContent() {
               </WorkbenchStep>
 
               <WorkbenchStep stepKey="closeout">
+                {selectedAudit.extras ? (
+                  <div style={detailSectionStyle}>
+                    <ModuleSectionHeader title="Closing meeting and conclusion" />
+                    <div style={detailFormGridStyle}>
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <Field label="Closing meeting notes">
+                          <textarea
+                            value={extrasForm.closing_notes}
+                            onChange={(e) => setExtrasForm((prev) => ({ ...prev, closing_notes: e.target.value }))}
+                            style={textareaStyle}
+                            placeholder="Who attended, and what was agreed"
+                          />
+                        </Field>
+                      </div>
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <Field label="Overall conclusion">
+                          <textarea
+                            value={extrasForm.conclusion}
+                            onChange={(e) => setExtrasForm((prev) => ({ ...prev, conclusion: e.target.value }))}
+                            style={textareaStyle}
+                            placeholder="One or two sentences for the report"
+                          />
+                        </Field>
+                      </div>
+                    </div>
+                    <div style={detailButtonRowStyle}>
+                      <button type="button" style={primaryButtonStyle} onClick={() => void saveAuditChanges()} disabled={!canEditAudit}>
+                        Save Audit Changes
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 <div style={detailSectionStyle}>
                   <ModuleSectionHeader title="Outcome" />
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "10px" }}>
