@@ -86,10 +86,12 @@ export async function POST(req: NextRequest) {
       itemUrl: `${siteUrl}${itemPath}`,
     });
 
-    const from = process.env.DOCUMENT_NOTIFICATIONS_FROM_EMAIL ?? "documents@enshoresubsea.com";
+    // The env var may be a bare address or "Name <address>"; keep only the address so the sender name can show who chased.
+    const configuredFrom = process.env.DOCUMENT_NOTIFICATIONS_FROM_EMAIL ?? "documents@enshoresubsea.com";
+    const from = configuredFrom.match(/<([^>]+)>/)?.[1] ?? configuredFrom.trim();
     const resend = new Resend(process.env.RESEND_API_KEY);
     const sent = await resend.emails.send({
-      from: `${chaserName} via Enshore IMS <${from}>`,
+      from: `${chaserName.replace(/[<>"]/g, "")} via Enshore IMS <${from}>`,
       to: [ownerEmail],
       replyTo: chaserEmail,
       subject: email.subject,
