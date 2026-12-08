@@ -29,7 +29,7 @@ import {
 } from "docx";
 import { ModuleSectionHeader } from "../../src/components/ModuleSectionHeader";
 import { QualityKpiCard } from "../../src/components/QualityKpiCard";
-import AuditYearPlanner from "../../src/components/AuditYearPlanner";
+import AuditDashboard from "../../src/components/AuditDashboard";
 import AuditFindingsBoard from "../../src/components/AuditFindingsBoard";
 import { QualityPageHero } from "../../src/components/QualityPageHero";
 import { useImsPermissions } from "../../src/components/ImsPermissions";
@@ -2140,7 +2140,22 @@ function AuditsPageContent() {
       return;
     }
     await loadAudits(false);
-    setMessage(`${audit.audit_number} scheduled for ${formatMonth(month)}.`);
+    setMessage(`${audit.audit_number} ${month.startsWith(`${new Date().getFullYear() + 1}-`) ? "carried over to" : "scheduled for"} ${formatMonth(month)}.`);
+  }
+
+  // Takes an audit out of the programme by setting it to Cancelled (it then drops out of the totals). Its status can be changed back later.
+  async function planRemove(auditId: string) {
+    if (!requireEditPermission("Removing audits")) return;
+    const audit = audits.find((item) => item.id === auditId);
+    if (!audit) return;
+    if (!window.confirm(`Remove ${audit.audit_number} ${audit.title} from the programme? It will be set to Cancelled and left out of the totals. You can set its status back later.`)) return;
+    const { error } = await supabase.from("audits").update({ status: "Cancelled" }).eq("id", auditId);
+    if (error) {
+      setMessage(`Could not remove ${audit.audit_number}: ${error.message}`);
+      return;
+    }
+    await loadAudits(false);
+    setMessage(`${audit.audit_number} set to Cancelled.`);
   }
 
   function planOpenAudit(auditId: string) {
@@ -4704,8 +4719,7 @@ function AuditsPageContent() {
       </nav>
 
       {activeView === "dashboard" ? (
-        <>
-        <AuditYearPlanner
+        <AuditDashboard
           audits={audits.map((audit) => ({
             id: audit.id,
             audit_number: audit.audit_number,
@@ -4719,145 +4733,34 @@ function AuditsPageContent() {
           }))}
           year={new Date().getFullYear()}
           canEdit={canEditAudit}
-          onOpen={planOpenAudit}
+          openFindings={openFindings.map((finding) => ({
+            id: finding.id,
+            reference: finding.reference,
+            audit_number: finding.audit_number,
+            audit_title: finding.audit_title,
+            category: finding.category,
+            owner: finding.owner,
+            due_date: finding.due_date,
+            status: finding.status,
+          }))}
+          findingsByType={findingStatusByAuditType.map((item) => ({ name: item.auditType, open: item.open, closed: item.closed }))}
+          topProblems={topProblemAreas.map((item) => ({ name: item.name, findings: item.findings, riskScore: item.riskScore, auditNumbers: item.auditNumbers, frequency: item.frequency }))}
+          chaseReady={findingChaseReady}
+          lastChaseByOwner={lastFindingChaseByOwner}
+          chasingOwner={chasingFindingOwner}
+          onKpi={(kpi) => {
+            if (kpi === "held") applyAuditStatusKpiFilter("Completed");
+            else if (kpi === "overdue") applyAuditStatusKpiFilter("Overdue");
+            else if (kpi === "findings") setAuditView("open-findings");
+            else applyMajorFindingsFilter();
+          }}
+          onOpenAudit={planOpenAudit}
           onMarkComplete={(id) => void planMarkComplete(id)}
           onSetMonth={(id, month) => void planSetMonth(id, month)}
+          onRemove={(id) => void planRemove(id)}
+          onOpenFindings={() => setAuditView("open-findings")}
+          onChase={(ownerName) => void chaseFindingOwner(ownerName)}
         />
-        <section className="quality-kpi-grid" style={statsGridStyle}>
-          <QualityKpiCard
-            title="Remaining Audits"
-            value={kpis.planned}
-            accent="#63B1BC"
-            onClick={() => applyAuditStatusKpiFilter("Planned")}
-            active={!isOpenFindingsView && !isClosedFindingsView && statusFilter === "Planned"}
-          />
-          <QualityKpiCard
-            title="In Progress"
-            value={kpis.inProgress}
-            accent="#53565A"
-            onClick={() => applyAuditStatusKpiFilter("In Progress")}
-            active={!isOpenFindingsView && !isClosedFindingsView && statusFilter === "In Progress"}
-          />
-          <QualityKpiCard
-            title="Overdue"
-            value={kpis.overdue}
-            accent="#F93822"
-            onClick={() => applyAuditStatusKpiFilter("Overdue")}
-            active={!isOpenFindingsView && !isClosedFindingsView && statusFilter === "Overdue"}
-          />
-          <QualityKpiCard
-            title="Completed"
-            value={kpis.completed}
-            accent="#005670"
-            onClick={() => applyAuditStatusKpiFilter("Completed")}
-            active={!isOpenFindingsView && !isClosedFindingsView && statusFilter === "Completed"}
-          />
-          <QualityKpiCard
-            title="Open Findings"
-            value={kpis.openFindings}
-            accent="#FFAD00"
-            onClick={() => setAuditView("open-findings")}
-            active={isOpenFindingsView}
-          />
-          <QualityKpiCard
-            title="Closed Findings"
-            value={kpis.closedFindings}
-            accent="#005670"
-            onClick={() => setAuditView("closed-findings")}
-            active={isClosedFindingsView}
-          />
-          <QualityKpiCard
-            title="Major Findings"
-            value={kpis.totalMajor}
-            accent="#F93822"
-            onClick={applyMajorFindingsFilter}
-            active={!isOpenFindingsView && !isClosedFindingsView && auditQuickFilter === "Major"}
-          />
-        </section>
-
-        <section style={dashboardPanelGridStyle}>
-          <SectionCard
-            title="Findings by Audit Type"
-            subtitle="Open and closed finding balance across Internal, External, and Supplier audits."
-          >
-            <div style={findingTypeChartStyle}>
-              {findingStatusByAuditType.map((item) => {
-                const openWidth = item.total > 0 ? (item.open / maxFindingTypeTotal) * 100 : 0;
-                const closedWidth = item.total > 0 ? (item.closed / maxFindingTypeTotal) * 100 : 0;
-
-                return (
-                  <div key={item.auditType} style={findingTypeRowStyle}>
-                    <div style={findingTypeLabelStyle}>
-                      <strong>{item.auditType}</strong>
-                      <span>{item.total} finding{item.total === 1 ? "" : "s"}</span>
-                    </div>
-                    <div style={findingTypeBarTrackStyle} aria-label={`${item.auditType} findings`}>
-                      <button
-                        type="button"
-                        style={{
-                          ...findingTypeBarSegmentStyle,
-                          width: `${openWidth}%`,
-                          minWidth: item.open > 0 ? "36px" : 0,
-                          background: "#FFAD00",
-                        }}
-                        onClick={() => openFindingStatusByType(item.auditType, "open")}
-                        disabled={item.open === 0}
-                        title={`${item.open} open ${item.auditType.toLowerCase()} finding${item.open === 1 ? "" : "s"}`}
-                      >
-                        {item.open > 0 ? item.open : ""}
-                      </button>
-                      <button
-                        type="button"
-                        style={{
-                          ...findingTypeBarSegmentStyle,
-                          width: `${closedWidth}%`,
-                          minWidth: item.closed > 0 ? "36px" : 0,
-                          background: "#005670",
-                        }}
-                        onClick={() => openFindingStatusByType(item.auditType, "closed")}
-                        disabled={item.closed === 0}
-                        title={`${item.closed} closed ${item.auditType.toLowerCase()} finding${item.closed === 1 ? "" : "s"}`}
-                      >
-                        {item.closed > 0 ? item.closed : ""}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div style={findingTypeLegendStyle}>
-              <span><i style={{ ...findingTypeLegendDotStyle, background: "#FFAD00" }} />Open</span>
-              <span><i style={{ ...findingTypeLegendDotStyle, background: "#005670" }} />Closed</span>
-            </div>
-          </SectionCard>
-
-          <SectionCard
-            title="Top 5 Problem Audits / Areas"
-            subtitle="Compact management view of the highest findings and frequency outcome."
-          >
-            {topProblemAreas.length === 0 ? (
-              <p style={emptyTextStyle}>No audit findings available yet.</p>
-            ) : (
-              <div style={compactProblemListStyle}>
-                {topProblemAreas.map((item, index) => (
-                  <div key={item.name} style={compactProblemRowStyle}>
-                    <div style={compactProblemRankStyle}>#{index + 1}</div>
-                    <div style={compactProblemBodyStyle}>
-                      <div style={compactProblemTitleStyle}>{item.name}</div>
-                      <div style={compactProblemMetaStyle}>
-                        <span>{item.findings} findings</span>
-                        <span>Risk {item.riskScore}</span>
-                        <span>{item.auditNumbers.join(", ")}</span>
-                      </div>
-                    </div>
-                    <span style={getFrequencyBadgeStyle(item.frequency as "Reduce" | "Maintain" | "Increase")}>{item.frequency}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </SectionCard>
-        </section>
-        </>
       ) : null}
 
         {activeView === "findings" ? (

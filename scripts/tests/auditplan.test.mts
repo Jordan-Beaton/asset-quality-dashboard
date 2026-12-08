@@ -1,4 +1,4 @@
-import { planState, auditsForYear, summarisePlan, type PlanAudit } from "../../src/lib/auditPlan";
+import { planState, auditsForYear, carriedToNextYear, summarisePlan, type PlanAudit } from "../../src/lib/auditPlan";
 import { check, ok, section } from "./harness";
 
 const today = new Date("2026-12-08T09:00:00Z");
@@ -60,3 +60,14 @@ check("type split", s.byType.find((t) => t.name === "External")?.total, 1);
 const quiet = summarisePlan([make({ status: "Completed", audit_month: "2026-02" })], 2026, today);
 check("nothing to decide when all is held", quiet.decisions.length, 0);
 ok("none overdue wording", quiet.story.includes("None are overdue."));
+
+section("Audit plan: carried to next year");
+const carried = [
+  make({ audit_number: "INT-26-014", audit_month: "2027-02" }),
+  make({ audit_number: "SUP-27-001", audit_month: "2027-01" }),
+  make({ audit_number: "INT-26-015", audit_month: "2027-03", status: "Cancelled" }),
+  make({ audit_number: "INT-26-016", audit_month: "2026-05" }),
+];
+check("only 2026-numbered audits now in 2027 count as carried, and cancelled ones do not", carriedToNextYear(carried, 2026).map((a) => a.audit_number), ["INT-26-014"]);
+check("the summary counts carried audits", summarisePlan(carried, 2026, today).carried, 1);
+check("a carried audit leaves this year's total", summarisePlan(carried, 2026, today).total, 1);

@@ -45,6 +45,14 @@ export function auditsForYear(audits: PlanAudit[], year: number): PlanAudit[] {
   });
 }
 
+/** Audits numbered for this year (INT-26-014) that now sit in next year's programme: carried over, not lost. */
+export function carriedToNextYear(audits: PlanAudit[], year: number): PlanAudit[] {
+  const yy = String(year).slice(-2);
+  return audits.filter(
+    (audit) => audit.status !== "Cancelled" && audit.audit_month.startsWith(`${year + 1}-`) && new RegExp(`-${yy}-`).test(audit.audit_number)
+  );
+}
+
 export type PlanDecision =
   | { kind: "mark-complete"; audit: PlanAudit; text: string }
   | { kind: "reschedule"; audit: PlanAudit; text: string }
@@ -60,6 +68,7 @@ export type PlanSummary = {
   toDoThisMonth: number;
   noMonth: number;
   cancelled: number;
+  carried: number;
   story: string;
   decisions: PlanDecision[];
   byLead: Array<{ name: string; held: number; total: number }>;
@@ -132,6 +141,7 @@ export function summarisePlan(all: PlanAudit[], year: number, today: Date = new 
     toDoThisMonth: thisMonthToDo.length,
     noMonth: noMonth.length,
     cancelled,
+    carried: carriedToNextYear(all, year).length,
     story: parts.join(" "),
     decisions,
     byLead: group((a) => (a.lead_auditor && a.lead_auditor !== "-" ? a.lead_auditor : "")),
