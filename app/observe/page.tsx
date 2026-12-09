@@ -6,6 +6,7 @@ import type { ChangeEvent, CSSProperties, FormEvent } from "react";
 import { imsColours, imsInputStyle } from "../../src/components/imsTheme";
 import { defaultObservationProjects } from "../../src/lib/observationProjects";
 import { IMS_EVIDENCE_ACCEPT } from "../../src/lib/fileTypes";
+import { compressImageForUpload, formatBytes, MAX_UPLOAD_BYTES } from "../../src/lib/imageCompress";
 
 const reporterTypes = ["Employee", "Contractor", "Client", "Visitor", "Quick Fill"];
 const observationTypes = ["Positive Observation", "Unsafe Act", "Unsafe Condition", "Environmental", "Quality / Process", "Other"];
@@ -28,6 +29,7 @@ export default function PublicObservationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [showContact, setShowContact] = useState(false);
   const [evidenceFiles, setEvidenceFiles] = useState<File[]>([]);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const [projects, setProjects] = useState<string[]>(defaultObservationProjects);
   const [vessels, setVessels] = useState<Array<{ name: string; projects: string[] }>>([]);
   const [canAddProject, setCanAddProject] = useState(false);
@@ -108,9 +110,17 @@ export default function PublicObservationPage() {
     }
   }
 
-  function addEvidenceFiles(event: ChangeEvent<HTMLInputElement>) {
-    const addedFiles = Array.from(event.target.files || []);
-    if (!addedFiles.length) return;
+  async function addEvidenceFiles(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.target;
+    const picked = Array.from(input.files || []);
+    // Let phone users take or select another photo without replacing the files already added.
+    input.value = "";
+    if (!picked.length) return;
+
+    // Phone photos are shrunk first: the host refuses any submission over about 4.5 MB, which two full-size photos can exceed.
+    setPreparingPhotos(true);
+    const addedFiles = await Promise.all(picked.map((file) => compressImageForUpload(file)));
+    setPreparingPhotos(false);
 
     setEvidenceFiles((current) => {
       const existing = new Set(current.map((file) => `${file.name}:${file.size}:${file.lastModified}`));
@@ -119,14 +129,18 @@ export default function PublicObservationPage() {
         ...addedFiles.filter((file) => !existing.has(`${file.name}:${file.size}:${file.lastModified}`)),
       ];
     });
-
-    // Let phone users take or select another photo without replacing the files already added.
-    event.target.value = "";
   }
+
+  const evidenceBytes = evidenceFiles.reduce((total, file) => total + file.size, 0);
+  const evidenceTooLarge = evidenceBytes > MAX_UPLOAD_BYTES;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    if (evidenceTooLarge) {
+      setMessage(`Your photos total ${formatBytes(evidenceBytes)}, which is too large to send in one go (the limit is ${formatBytes(MAX_UPLOAD_BYTES)}). Remove one or two photos and submit again.`);
+      return;
+    }
     setSubmitting(true);
     setMessage("Submitting observation...");
     setSubmittedNumber("");
@@ -144,7 +158,12 @@ export default function PublicObservationPage() {
       const result = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        setMessage(result.error || "Observation could not be submitted. Please try again.");
+        setMessage(
+          result.error ||
+            (response.status === 413
+              ? "Your photos are too large to send. Remove one or two photos and submit again."
+              : `Observation could not be submitted (error ${response.status}). Please try again, and tell the Quality team if it keeps happening.`)
+        );
         return;
       }
 
@@ -166,6 +185,22 @@ export default function PublicObservationPage() {
       <section style={shellStyle}>
         <style>
           {`
+            .observe-control { box-sizing: border-box; }
+            .observe-control[type="date"],
+            .observe-control[type="time"] {
+              -webkit-appearance: none;
+              appearance: none;
+              display: block;
+              width: 100% !important;
+              min-width: 0 !important;
+              max-width: 100% !important;
+              text-align: left;
+            }
+            .observe-control[type="date"]::-webkit-date-and-time-value,
+            .observe-control[type="time"]::-webkit-date-and-time-value {
+              text-align: left;
+              min-width: 0;
+            }
             @media (max-width: 520px) {
               .ims-app-root .ims-page-container.ims-page-container--public {
                 padding: 0 !important;
@@ -380,13 +415,15 @@ export default function PublicObservationPage() {
           <section className="observe-card" style={cardStyle}>
             <h2 style={sectionTitleStyle}>Photos or supporting evidence</h2>
             <p style={helperTextStyle}>Optional. Add several photos or files, including one at a time from your phone camera.</p>
-            <input className="observe-control" type="file" multiple accept={IMS_EVIDENCE_ACCEPT} style={fileInputStyle} onChange={addEvidenceFiles} />
+            <input className="observe-control" type="file" multiple accept={IMS_EVIDENCE_ACCEPT} style={fileInputStyle} onChange={(event) => void addEvidenceFiles(event)} />
+            {preparingPhotos ? <p style={helperTextStyle} aria-live="polite">Preparing your photos...</p> : null}
             {evidenceFiles.length ? (
               <div style={selectedEvidenceListStyle} aria-live="polite">
-                <strong>{evidenceFiles.length} attachment{evidenceFiles.length === 1 ? "" : "s"} ready to upload</strong>
+                <strong>{evidenceFiles.length} attachment{evidenceFiles.length === 1 ? "" : "s"} ready to upload ({formatBytes(evidenceBytes)})</strong>
+                {evidenceTooLarge ? <span style={{ color: "#B3200F", fontWeight: 800 }}>That is too large to send in one go. Remove one or two photos.</span> : null}
                 {evidenceFiles.map((file, index) => (
                   <div key={`${file.name}:${file.size}:${file.lastModified}`} style={selectedEvidenceItemStyle}>
-                    <span style={selectedEvidenceNameStyle}>{file.name}</span>
+                    <span style={selectedEvidenceNameStyle}>{file.name} <span style={{ color: "#53565A" }}>({formatBytes(file.size)})</span></span>
                     <button
                       type="button"
                       style={removeEvidenceButtonStyle}
@@ -403,7 +440,7 @@ export default function PublicObservationPage() {
 
           <button
             type="submit"
-            disabled={submitting || Boolean(submittedNumber)}
+            disabled={submitting || preparingPhotos || Boolean(submittedNumber)}
             style={{
               ...submitButtonStyle,
               opacity: submitting ? 0.7 : 1,
@@ -474,7 +511,7 @@ const choiceGridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "
 const choiceStyle: CSSProperties = { border: "1px solid #D0D0CE", borderRadius: "12px", background: imsColours.page, color: imsColours.ink, minHeight: "46px", fontWeight: 900, cursor: "pointer" };
 const activeChoiceStyle: CSSProperties = { ...choiceStyle, background: imsColours.brand, borderColor: imsColours.brand, color: "#ffffff" };
 const responsiveGridStyle: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" };
-const fieldStyle: CSSProperties = { display: "grid", gap: "6px" };
+const fieldStyle: CSSProperties = { display: "grid", gap: "6px", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0 };
 const labelStyle: CSSProperties = { color: "#53565A", fontSize: "12px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.04em" };
 const inputStyle: CSSProperties = { ...imsInputStyle, minHeight: "48px", fontSize: "16px" };
 const textareaStyle: CSSProperties = { ...inputStyle, minHeight: "106px", resize: "vertical", lineHeight: 1.45 };
