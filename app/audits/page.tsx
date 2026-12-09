@@ -3088,18 +3088,22 @@ function AuditsPageContent() {
         columnWidths: [wordBodyWidth],
         borders: wordBorders,
         rows: [
+          // The row may split across pages (long root causes are common), and each line of the text is its own paragraph so
+          // lists and numbered points keep their line breaks (a newline inside one run is shown as a space in Word).
           new TableRow({
-            cantSplit: true,
             children: [
               new TableCell({
                 shading: { type: ShadingType.CLEAR, fill: "ECECE7", color: "auto" },
                 margins: { top: 170, bottom: 170, left: 150, right: 150 },
-                children: [
-                  new Paragraph({
-                    spacing: { line: 260 },
-                    children: [wordRun(value, { size: 18, color: "000000" })],
-                  }),
-                ],
+                children: exportText(value)
+                  .split(/\r?\n/)
+                  .map(
+                    (line) =>
+                      new Paragraph({
+                        spacing: { line: 260 },
+                        children: line.trim() ? [wordRun(line, { size: 18, color: "000000" })] : [],
+                      })
+                  ),
               }),
             ],
           }),
@@ -3380,29 +3384,48 @@ function AuditsPageContent() {
       let y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 48;
       y += 8;
 
+      // A text box that carries on to the next page when the text is longer than the space left, so nothing is cut off.
+      const textLineHeight = 4.5;
+      const bottomLimit = pageHeight - 18;
       const drawTextBox = (title: string, value: string, minHeight = 20) => {
         if (y > pageHeight - 45) {
           doc.addPage();
           y = 18;
         }
 
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(10);
-        doc.setTextColor(0, 0, 0);
-        doc.text(title, margin, y);
-        y += 4;
+        const lines = doc.splitTextToSize(exportText(value), pageWidth - margin * 2 - 6) as string[];
+        let start = 0;
+        let heading = title;
+        do {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(10);
+          doc.setTextColor(0, 0, 0);
+          doc.text(heading, margin, y);
+          y += 4;
 
-        const lines = doc.splitTextToSize(exportText(value), pageWidth - margin * 2 - 6);
-        const boxHeight = Math.max(minHeight, lines.length * 4.5 + 8);
+          const fit = Math.max(1, Math.floor((bottomLimit - y - 8) / textLineHeight));
+          const chunk = lines.slice(start, start + fit);
+          const done = start + chunk.length >= lines.length;
+          const boxHeight = Math.max(done && start === 0 ? minHeight : 12, chunk.length * textLineHeight + 8);
 
-        doc.setDrawColor(208, 208, 206);
-        doc.setFillColor(236, 236, 231);
-        doc.roundedRect(margin, y, pageWidth - margin * 2, boxHeight, 2, 2, "FD");
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(9);
-        doc.setTextColor(0, 0, 0);
-        doc.text(lines, margin + 3, y + 6);
-        y += boxHeight + 7;
+          doc.setDrawColor(208, 208, 206);
+          doc.setFillColor(236, 236, 231);
+          doc.roundedRect(margin, y, pageWidth - margin * 2, boxHeight, 2, 2, "FD");
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(9);
+          doc.setTextColor(0, 0, 0);
+          doc.text(chunk, margin + 3, y + 6);
+          y += boxHeight;
+          start += chunk.length;
+
+          if (!done) {
+            doc.addPage();
+            y = 18;
+            heading = `${title} (continued)`;
+          } else {
+            y += 7;
+          }
+        } while (start < lines.length);
       };
 
       drawTextBox("Description / Objective Evidence", finding.description, 28);
