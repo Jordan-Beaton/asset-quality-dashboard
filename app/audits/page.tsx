@@ -4942,9 +4942,18 @@ function AuditsPageContent() {
                   {activeFindingsWorkspaceRows.length === 1 ? "" : "s"} across <strong>{audits.length}</strong>{" "}
                   audit{audits.length === 1 ? "" : "s"}.
                 </div>
-                <ImsButton variant="secondary" onClick={() => setAuditView(null)}>
-                  Back to Audit Register
-                </ImsButton>
+                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <ImsButton
+                    variant={isClosedFindingsView ? "primary" : "secondary"}
+                    onClick={() => setAuditView(isClosedFindingsView ? "open-findings" : "closed-findings")}
+                    title={isClosedFindingsView ? "Go back to the findings that are still open" : "See the findings that have been closed"}
+                  >
+                    {isClosedFindingsView ? `Show Open Findings (${openFindings.length})` : `Show Closed Findings (${closedFindings.length})`}
+                  </ImsButton>
+                  <ImsButton variant="secondary" onClick={() => setAuditView(null)}>
+                    Back to Audit Register
+                  </ImsButton>
+                </div>
               </div>
 
               <ImsFilterPanel
