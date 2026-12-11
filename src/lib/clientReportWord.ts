@@ -98,7 +98,7 @@ export async function createClientReportWord(model: ClientReportModel, options: 
             cell(
               [
                 new Paragraph({ alignment: AlignmentType.RIGHT, children: [run("Observation & Corrective Action Report", { bold: true, size: 28, color: exportColours.brand })] }),
-                new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${model.reference}  |  ${model.project}  |  Issued ${issuedOn}`, { size: 17, color: exportColours.muted })] }),
+                new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${model.reference}  |  ${model.project}  |  Issued ${issuedOn}${options.preparedBy ? `  |  Prepared by ${options.preparedBy}` : ""}`, { size: 17, color: exportColours.muted })] }),
               ],
               PAGE_WIDTH - 3000,
               { borders: false },
@@ -297,37 +297,6 @@ export async function createClientReportWord(model: ClientReportModel, options: 
       }
     });
   });
-
-  // Sign-off
-  body.push(heading("6", "Sign-off"));
-  const signWidth = Math.floor(PAGE_WIDTH / 3);
-  const signs: Array<[string, string]> = [
-    [options.preparedBy || "", "Prepared by, HSE"],
-    ["", "Reviewed by, Enshore Quality"],
-    ["", "Client acknowledgement"],
-  ];
-  body.push(
-    new Table({
-      width: { size: signWidth * 3, type: WidthType.DXA },
-      columnWidths: [signWidth, signWidth, signWidth],
-      rows: [
-        new TableRow({
-          cantSplit: true,
-          children: signs.map(([name, role]) =>
-            new TableCell({
-              width: { size: signWidth, type: WidthType.DXA },
-              margins: { top: 500, bottom: 60, left: 80, right: 160 },
-              borders: { top: { style: BorderStyle.SINGLE, size: 8, color: exportColours.ink }, bottom: noBorder, left: noBorder, right: noBorder },
-              children: [
-                ...(name ? [new Paragraph({ children: [run(name, { bold: true, size: 19 })] })] : []),
-                new Paragraph({ children: [run(role, { size: 16, color: exportColours.muted })] }),
-              ],
-            }),
-          ),
-        }),
-      ],
-    }),
-  );
 
   const document = new Document({
     creator: "Enshore IMS",

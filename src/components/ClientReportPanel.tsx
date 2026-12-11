@@ -57,8 +57,11 @@ async function preparedByName() {
     const { data } = await supabase.auth.getUser();
     const email = data.user?.email || "";
     if (!email) return "";
-    const { data: person } = await supabase.from("people").select("name").ilike("email", email).maybeSingle();
-    return (person?.name as string | undefined) || "";
+    // Name and job title both come from People Management (the title is the Role field there).
+    const { data: person } = await supabase.from("people").select("name,role").ilike("email", email).maybeSingle();
+    const name = ((person?.name as string | undefined) || "").trim();
+    const title = ((person?.role as string | undefined) || "").trim();
+    return name ? (title ? `${name}, ${title}` : name) : "";
   } catch {
     return "";
   }

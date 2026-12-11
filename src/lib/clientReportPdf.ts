@@ -117,7 +117,7 @@ export function createClientReportPdf(model: ClientReportModel, options: ClientR
   }
 
   // ---------- Page 1: summary ----------
-  header("Observation & Corrective Action Report", `${model.reference}  |  ${printable(model.project)}  |  Issued ${issuedOn}`, 15);
+  header("Observation & Corrective Action Report", `${model.reference}  |  ${printable(model.project)}  |  Issued ${issuedOn}${options.preparedBy ? `  |  Prepared by ${printable(options.preparedBy)}` : ""}`, 15);
 
   pdf.setFillColor(...exportRgb.danger);
   pdf.roundedRect(MARGIN, y, contentWidth, 8, 1.5, 1.5, "F");
@@ -374,31 +374,6 @@ export function createClientReportPdf(model: ClientReportModel, options: ClientR
       paragraph(`File: ${file.file_name} (listed only, not shown in this report)`, 8.5, exportRgb.muted);
     });
     y += 2;
-  });
-
-  ensure(34);
-  heading("6", "Sign-off");
-  const signWidth = (contentWidth - 12) / 3;
-  const signs: Array<[string, string]> = [
-    [options.preparedBy || "", "Prepared by, HSE"],
-    ["", "Reviewed by, Enshore Quality"],
-    ["", "Client acknowledgement"],
-  ];
-  y += 10;
-  signs.forEach(([name, role], index) => {
-    const x = MARGIN + index * (signWidth + 6);
-    pdf.setDrawColor(...exportRgb.ink);
-    pdf.setLineWidth(0.4);
-    pdf.line(x, y, x + signWidth, y);
-    if (name) {
-      setText(9, true, exportRgb.ink);
-      pdf.text(printable(name), x, y + 4.6);
-      setText(7.5, false, exportRgb.muted);
-      pdf.text(role, x, y + 9);
-    } else {
-      setText(7.5, false, exportRgb.muted);
-      pdf.text(role, x, y + 4.6);
-    }
   });
 
   // Footer on every page
