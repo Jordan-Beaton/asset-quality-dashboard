@@ -47,6 +47,7 @@ import {
 } from "../../../src/lib/observationReportPdf";
 import { downloadRegisterExcel, excelDateStamp } from "../../../src/lib/registerExcel";
 import { openFileUrl } from "../../../src/lib/fileOpen";
+import { ClientReportPanel } from "../../../src/components/ClientReportPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +79,8 @@ type ObservationRecord = {
   closed_at: string | null;
   created_at: string | null;
   updated_at: string | null;
+  // Optional one-line learning for the client report. Only present once hse_observation_key_message.sql has been run.
+  key_message?: string | null;
 };
 
 type EvidenceRecord = {
@@ -107,6 +110,8 @@ type LinkedActionRecord = {
   status: string | null;
   priority: string | null;
   due_date: string | null;
+  description?: string | null;
+  close_out_comments?: string | null;
   linked_observation_id?: string | null;
   linked_observation_number?: string | null;
 };
@@ -883,14 +888,25 @@ function ObservationDetail({
   const [draftStatus, setDraftStatus] = useState(record?.status || "New");
   const [draftAssigned, setDraftAssigned] = useState(record?.assigned_to || "");
   const [draftCloseout, setDraftCloseout] = useState(record?.closeout_notes || "");
+  const [draftKeyMessage, setDraftKeyMessage] = useState(record?.key_message || "");
+  const [showReport, setShowReport] = useState(false);
 
   useEffect(() => {
     setDraftStatus(record?.status || "New");
     setDraftAssigned(record?.assigned_to || "");
     setDraftCloseout(record?.closeout_notes || "");
-  }, [record?.id, record?.status, record?.assigned_to, record?.closeout_notes]);
+    setDraftKeyMessage(record?.key_message || "");
+  }, [record?.id, record?.status, record?.assigned_to, record?.closeout_notes, record?.key_message]);
+
+  useEffect(() => {
+    setShowReport(false);
+  }, [record?.id]);
 
   if (!record) return null;
+
+  // The key message is saved with the rest of the review, but only once the database column exists (the record then carries the key).
+  const hasKeyMessageColumn = "key_message" in record;
+  const keyMessagePayload: Partial<ObservationRecord> = hasKeyMessageColumn ? { key_message: draftKeyMessage.trim() || null } : {};
 
   const currentStatus = record.status || "New";
   const closed = isClosed(record.status);
@@ -913,7 +929,7 @@ function ObservationDetail({
       : `Close ${record.observation_number}?`;
     if (!window.confirm(prompt)) return;
     setDraftStatus("Closed");
-    onUpdate({ status: "Closed", assigned_to: draftAssigned || null, closeout_notes: draftCloseout || null });
+    onUpdate({ status: "Closed", assigned_to: draftAssigned || null, closeout_notes: draftCloseout || null, ...keyMessagePayload });
   }
 
   const steps: WorkbenchStepDef[] = [
@@ -939,7 +955,7 @@ function ObservationDetail({
 
   const saveReviewButton = (
     <ImsButton
-      onClick={() => onUpdate({ status: draftStatus, assigned_to: draftAssigned || null, closeout_notes: draftCloseout || null })}
+      onClick={() => onUpdate({ status: draftStatus, assigned_to: draftAssigned || null, closeout_notes: draftCloseout || null, ...keyMessagePayload })}
       disabled={!canEdit}
     >
       Save Review
@@ -971,6 +987,9 @@ function ObservationDetail({
             actions={
               <>
                 {createActionControl}
+                {linkedActions.length ? (
+                  <ImsButton variant="secondary" onClick={() => setShowReport((value) => !value)} title="Create a PDF or Word report joining this observation to its actions">Client Report</ImsButton>
+                ) : null}
                 <ImsButton variant="secondary" onClick={closeOut} disabled={!canEdit || closed} title="Sets the status to Closed and saves the review">Close Out</ImsButton>
                 <ImsButton variant="secondary" onClick={onClose} title="Close this panel">Hide Panel</ImsButton>
               </>
@@ -1052,6 +1071,18 @@ function ObservationDetail({
         <WorkbenchStep stepKey="closeout">
           <div className="observation-edit-panel" style={editPanelStyle}>
             <div style={{ gridColumn: "1 / -1" }}>{notesField}</div>
+            {hasKeyMessageColumn ? (
+              <div style={{ gridColumn: "1 / -1" }}>
+                <Field label="Key message for the client report (optional)">
+                  <textarea
+                    style={{ ...imsInputStyle, minHeight: 64, resize: "vertical" }}
+                    value={draftKeyMessage}
+                    onChange={(event) => setDraftKeyMessage(event.target.value)}
+                    placeholder="One line others can learn from, for example: Never position yourself in the drop zone of a suspended load."
+                  />
+                </Field>
+              </div>
+            ) : null}
             <KeyValue label="Status" value={currentStatus} />
             <KeyValue label="Closed By" value={record.closed_by} />
             <KeyValue label="Closed On" value={record.closed_at ? formatDateTime(record.closed_at) : ""} />
@@ -1074,6 +1105,14 @@ function ObservationDetail({
           </div>
         </WorkbenchStep>
       </RecordWorkbench>
+      {showReport ? (
+        <ClientReportPanel
+          observation={record}
+          actions={linkedActions}
+          observationFiles={evidence.map((item) => ({ id: item.id, file_name: item.file_name, file_path: item.file_path, file_size: item.file_size, content_type: item.content_type }))}
+          onClose={() => setShowReport(false)}
+        />
+      ) : null}
     </ImsPanel>
   );
 }
