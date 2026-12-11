@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ImsButton } from "./ImsPrimitives";
 import { supabase } from "../lib/supabase";
-import { saveBlobAsFile } from "../lib/fileOpen";
+import { openOrSaveBlob, saveBlobAsFile } from "../lib/fileOpen";
 import {
   buildClientReport,
   clientReportFileName,
@@ -128,7 +128,8 @@ export function ClientReportPanel({ observation, actions, observationFiles, onCl
       if (kind === "pdf") {
         const { createClientReportPdf } = await import("../lib/clientReportPdf");
         const pdf = createClientReportPdf(model, { logo, diagram, images, preparedBy });
-        saveBlobAsFile(pdf.output("blob"), clientReportFileName(model, "pdf"));
+        // Opens in a new tab so it can be read straight away and saved from there; saves to the device if the browser blocks the tab.
+        openOrSaveBlob(pdf.output("blob"), clientReportFileName(model, "pdf"));
       } else {
         const { createClientReportWord } = await import("../lib/clientReportWord");
         const wordImages = Object.fromEntries(Object.entries(images).map(([id, image]) => [id, { bytes: image.bytes, width: image.width, height: image.height }]));
@@ -183,7 +184,7 @@ export function ClientReportPanel({ observation, actions, observationFiles, onCl
       </div>
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <ImsButton onClick={() => void generate("pdf")} disabled={Boolean(busy) || loadingFiles}>{busy === "pdf" ? "Creating PDF..." : "Download PDF"}</ImsButton>
+        <ImsButton onClick={() => void generate("pdf")} disabled={Boolean(busy) || loadingFiles}>{busy === "pdf" ? "Creating PDF..." : "View PDF"}</ImsButton>
         <ImsButton variant="secondary" onClick={() => void generate("word")} disabled={Boolean(busy) || loadingFiles}>{busy === "word" ? "Creating Word file..." : "Download Word"}</ImsButton>
       </div>
       {notice ? <p role="status" style={{ margin: 0, fontSize: 13, color: "#53565a" }}>{notice}</p> : null}

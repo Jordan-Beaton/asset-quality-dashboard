@@ -890,6 +890,7 @@ function ObservationDetail({
   const [draftCloseout, setDraftCloseout] = useState(record?.closeout_notes || "");
   const [draftKeyMessage, setDraftKeyMessage] = useState(record?.key_message || "");
   const [showReport, setShowReport] = useState(false);
+  const reportRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setDraftStatus(record?.status || "New");
@@ -901,6 +902,11 @@ function ObservationDetail({
   useEffect(() => {
     setShowReport(false);
   }, [record?.id]);
+
+  // The panel sits below the record, so bring it into view when it opens.
+  useEffect(() => {
+    if (showReport) window.setTimeout(() => reportRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }, [showReport]);
 
   if (!record) return null;
 
@@ -988,7 +994,7 @@ function ObservationDetail({
               <>
                 {createActionControl}
                 {linkedActions.length ? (
-                  <ImsButton variant="secondary" onClick={() => setShowReport((value) => !value)} title="Create a PDF or Word report joining this observation to its actions">Client Report</ImsButton>
+                  <ImsButton variant="secondary" onClick={() => { setShowReport(true); reportRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} title="Create a PDF or Word report joining this observation to its actions">Client Report</ImsButton>
                 ) : null}
                 <ImsButton variant="secondary" onClick={closeOut} disabled={!canEdit || closed} title="Sets the status to Closed and saves the review">Close Out</ImsButton>
                 <ImsButton variant="secondary" onClick={onClose} title="Close this panel">Hide Panel</ImsButton>
@@ -1106,12 +1112,14 @@ function ObservationDetail({
         </WorkbenchStep>
       </RecordWorkbench>
       {showReport ? (
+        <div ref={reportRef} style={{ scrollMarginTop: 16 }}>
         <ClientReportPanel
           observation={record}
           actions={linkedActions}
           observationFiles={evidence.map((item) => ({ id: item.id, file_name: item.file_name, file_path: item.file_path, file_size: item.file_size, content_type: item.content_type }))}
           onClose={() => setShowReport(false)}
         />
+        </div>
       ) : null}
     </ImsPanel>
   );
