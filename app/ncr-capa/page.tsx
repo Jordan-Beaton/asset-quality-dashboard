@@ -45,6 +45,7 @@ import { QualityPageHero } from "../../src/components/QualityPageHero";
 import { exportColours, exportRgb, exportTypography } from "../../src/lib/exportTheme";
 import { downloadRegisterExcel, excelDateStamp } from "../../src/lib/registerExcel";
 import { supabase } from "../../src/lib/supabase";
+import { NCR_EFFECTIVENESS_RESULTS, ncrEffectivenessText, normaliseNcrEffectiveness } from "../../src/lib/ncrEffectiveness";
 import { useUrlFlag, useUrlState } from "../../src/lib/useUrlState";
 import { openFileUrl, saveBlobAsFile } from "../../src/lib/fileOpen";
 import { uploadContentType } from "../../src/lib/fileTypes";
@@ -83,6 +84,10 @@ type Ncr = {
   repeat_of?: string | null;
   effectiveness_check?: string | null;
   effectiveness_checker?: string | null;
+  // Added by scripts/sql/ncr_effectiveness_review.sql. Absent until that SQL has been run.
+  effectiveness_result?: string | null;
+  effectiveness_comments?: string | null;
+  effectiveness_checked_on?: string | null;
   internal_hours?: number | null;
   cost_amount?: number | null;
 };
@@ -355,6 +360,11 @@ const NCR_LIST_VIEWS: Array<{ key: NcrListView; label: string; hint: string }> =
   { key: "mine", label: "Mine", hint: "Open NCRs where you are the owner" },
   { key: "stale", label: `Quiet ${NCR_STALE_DAYS}+ days`, hint: `Open NCRs with nothing logged for ${NCR_STALE_DAYS} days or more` },
 ];
+
+// What the NCR report prints for the effectiveness review. Empty until something has been recorded.
+function ncrRowEffectivenessText(row: CombinedRow) {
+  return ncrEffectivenessText({ result: row.effectiveness_status, checkedOn: row.effectiveness_review_date, checker: row.effectiveness_checker, comments: row.effectiveness_comments });
+}
 
 type NcrExtraRow = [string, string, string, string];
 
@@ -1367,6 +1377,8 @@ function NcrCapaPageContent() {
 
   // The new record fields only appear once scripts/sql/ncr_record_extras.sql has been run (the columns then exist on every row).
   const ncrExtrasReady = ncrs.some((n) => "raised_by" in n);
+  // The effectiveness review fields only appear once scripts/sql/ncr_effectiveness_review.sql has been run.
+  const ncrEffectivenessReady = ncrs.some((n) => "effectiveness_result" in n);
   const supplierOptions = useMemo(
     () => Array.from(new Set(ncrs.map((n) => (n.supplier || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
     [ncrs]
@@ -1408,10 +1420,10 @@ function NcrCapaPageContent() {
       cost_amount: n.cost_amount == null ? "" : String(n.cost_amount),
       correction_description: "",
       corrective_action_description: "",
-      effectiveness_status: "Pending",
-      effectiveness_review_date: "",
+      effectiveness_status: normaliseNcrEffectiveness(n.effectiveness_result),
+      effectiveness_review_date: n.effectiveness_checked_on || "",
       effectiveness_reviewer: "",
-      effectiveness_comments: "",
+      effectiveness_comments: n.effectiveness_comments || "",
       effectiveness_due_date: "",
     }));
 
@@ -2628,6 +2640,13 @@ function NcrCapaPageContent() {
                 cost_amount: toNumberOrNull(record.cost_amount),
               }
             : {}),
+          ...(ncrEffectivenessReady
+            ? {
+                effectiveness_result: normaliseNcrEffectiveness(record.effectiveness_status),
+                effectiveness_comments: record.effectiveness_comments.trim() || null,
+                effectiveness_checked_on: record.effectiveness_review_date || null,
+              }
+            : {}),
         })
         .eq("id", record.id);
 
@@ -3075,6 +3094,8 @@ function NcrCapaPageContent() {
       drawParagraphBox("Root Cause Description", reportRow.root_cause_description, 22);
       drawHeading("D. CORRECTIVE ACTION");
       drawParagraphBox("Corrective Action", reportRow.corrective_action, 20);
+      const effectivenessReviewText = ncrRowEffectivenessText(reportRow);
+      if (effectivenessReviewText) drawParagraphBox("Effectiveness Review", effectivenessReviewText, 16);
 
         const evidenceUrlMap = new Map<string, string>();
 
@@ -3382,7 +3403,8 @@ function NcrCapaPageContent() {
         ...wordParagraphBox("Root Cause Category", reportRow.root_cause_category),
         ...wordParagraphBox("Root Cause Description", reportRow.root_cause_description),
         wordHeading("D. CORRECTIVE ACTION"),
-        ...wordParagraphBox("Corrective Action", reportRow.corrective_action)
+        ...wordParagraphBox("Corrective Action", reportRow.corrective_action),
+        ...(ncrRowEffectivenessText(reportRow) ? wordParagraphBox("Effectiveness Review", ncrRowEffectivenessText(reportRow)) : [])
       );
 
       const evidenceUrlMap = new Map<string, string>();
@@ -4142,7 +4164,13 @@ function NcrCapaPageContent() {
           { label: "Root Cause Description", value: clip(editRow.root_cause_description), step: "cause" },
         ],
       },
-      { heading: "D. Corrective action", rows: [{ label: "Corrective Action", value: clip(editRow.corrective_action), step: "cause" }] },
+      {
+        heading: "D. Corrective action",
+        rows: [
+          { label: "Corrective Action", value: clip(editRow.corrective_action), step: "cause" },
+          ...(ncrRowEffectivenessText(editRow) ? [{ label: "Effectiveness Review", value: clip(ncrRowEffectivenessText(editRow)), step: "verify" }] : []),
+        ],
+      },
       ...(externalFacingPdf || hasSupplierResponse(editRow)
         ? [
             {
@@ -4669,6 +4697,44 @@ function NcrCapaPageContent() {
                     </>
                   ) : null}
 
+                  {ncrEffectivenessReady ? (
+                    <>
+                      <div>
+                        <label style={labelStyle}>Effectiveness result</label>
+                        <select
+                          style={inputStyle}
+                          value={normaliseNcrEffectiveness(editRow.effectiveness_status)}
+                          onChange={(e) => setEditRow({ ...editRow, effectiveness_status: e.target.value })}
+                        >
+                          {NCR_EFFECTIVENESS_RESULTS.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                        <div style={ncrHintStyle}>Did the corrective action work? Fill this in when the check has been done, usually after closing.</div>
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Date checked</label>
+                        <input
+                          type="date"
+                          style={inputStyle}
+                          value={editRow.effectiveness_review_date || ""}
+                          onChange={(e) => setEditRow({ ...editRow, effectiveness_review_date: e.target.value })}
+                        />
+                      </div>
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <label style={labelStyle}>Effectiveness comments</label>
+                        <textarea
+                          style={{ ...inputStyle, minHeight: 84, resize: "vertical" }}
+                          value={editRow.effectiveness_comments}
+                          onChange={(e) => setEditRow({ ...editRow, effectiveness_comments: e.target.value })}
+                          placeholder="What was checked, the evidence, and the outcome. For example: No repeat in the 90 days since closing; checked the last two audits."
+                        />
+                      </div>
+                    </>
+                  ) : null}
+
                   <div style={{ gridColumn: "1 / -1", ...ncrHintStyle }}>
                     {isClosed
                       ? "This NCR is closed. Set the status back to Open or In Progress and save to reopen it."
@@ -4940,6 +5006,9 @@ function NcrCapaPageContent() {
             { header: "Repeat Of", width: 14, value: (row) => row.repeat_of },
             { header: "Effectiveness Check", width: 20, value: (row) => row.effectiveness_check },
             { header: "Checked By", width: 20, value: (row) => row.effectiveness_checker },
+            { header: "Effectiveness Result", width: 18, value: (row) => row.effectiveness_status },
+            { header: "Effectiveness Checked On", width: 18, value: (row) => dateOrBlank(row.effectiveness_review_date) },
+            { header: "Effectiveness Comments", width: 50, value: (row) => row.effectiveness_comments },
             { header: "Internal Hours", width: 12, value: (row) => (row.internal_hours === "" ? "" : Number(row.internal_hours)) },
             { header: "Cost", width: 12, value: (row) => (row.cost_amount === "" ? "" : Number(row.cost_amount)) },
             { header: "Age (days)", width: 11, value: (row) => ncrAgeDays(row) ?? "" },
