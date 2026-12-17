@@ -210,24 +210,57 @@
     .toc-links a { padding: 5px 8px; }
   }
 
-  /* ---------- Print / PDF export (used for the tender-ready download) ---------- */
+  /* ---------- Print / PDF export (the tender-ready download) ---------- */
+  /* A4 landscape, four pages: cover + infrastructure, module map, route reference, jobs and sign-in.
+     Headings stay with their diagram, tables repeat their header row, and every page carries a running footer. */
   @media print {
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; color-adjust: exact; }
-    @page { size: A4 landscape; margin: 12mm; }
-    body { padding: 0; }
+    @page {
+      size: A4 landscape;
+      margin: 11mm 12mm 15mm;
+      @bottom-left { content: "Enshore IMS Architecture  |  as of 17 December 2026"; font-family: "IBM Plex Sans", sans-serif; font-size: 8px; color: #5B6668; }
+      @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: "IBM Plex Sans", sans-serif; font-size: 8px; color: #5B6668; }
+    }
+    html, body { background: #ffffff; }
+    body { padding: 0; line-height: 1.45; }
     .toc { display: none; }
     .wrap { max-width: none; padding-block: 0; }
-    .hero { margin-bottom: 28px; padding-bottom: 22px; }
-    section.block { margin-bottom: 30px; }
-    .diagram-frame { overflow: visible; box-shadow: none; }
-    .diagram-frame svg { min-width: 0; }
+
+    /* Cover: title, one-line summary and the key numbers as a strip */
+    .hero { grid-template-columns: 1fr; gap: 8px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid var(--brand); }
+    .hero h1 { font-size: 30px; }
+    .hero p.lede { max-width: none; font-size: 12.5px; margin-top: 6px; }
+    .hero-stats { grid-template-columns: repeat(7, 1fr); gap: 10px; border-left: none; border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 4px; }
+    .stat { flex-direction: column-reverse; justify-content: flex-end; align-items: flex-start; gap: 1px; }
+    .stat .n { font-size: 21px; font-weight: 700; color: var(--brand-deep); line-height: 1.1; }
+    .stat .l { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; }
+
+    section.block { margin-bottom: 0; }
+    .block-head, .block-sub { break-after: avoid; break-inside: avoid; }
+    .block-head h2 { font-size: 19px; }
+    .block-sub { font-size: 11.5px; margin: 4px 0 10px; max-width: none; }
     figure, .callout { break-inside: avoid; }
-    section#map { break-before: page; }
-    section#reference { break-before: page; }
-    .ref-scroll { overflow: visible; border: none; }
-    table.ref { min-width: 0; }
+    figcaption { font-size: 10.5px; margin-top: 8px; max-width: none; }
+
+    /* Diagrams are sized to the page so each one sits whole beneath its heading */
+    .diagram-frame { overflow: visible; box-shadow: none; padding: 6px 10px; border-radius: 10px; }
+    .diagram-frame svg { min-width: 0; width: 100%; }
+    section#context .diagram-frame svg { height: 80mm; }
+    section#map .diagram-frame svg { height: 119mm; }
+
+    section#map, section#reference { break-before: page; }
+    section#jobs { margin-top: 22px; }
+
+    /* Tables: whole rows, header row repeated on each page */
+    .ref-scroll { overflow: visible; border-radius: 10px; }
+    table.ref { min-width: 0; font-size: 10.4px; }
+    table.ref thead { display: table-header-group; }
     table.ref tr { break-inside: avoid; }
-    footer.note { margin-top: 24px; }
+    table.ref th { padding: 7px 11px; font-size: 9.5px; }
+    table.ref td { padding: 4px 11px; }
+    table.ref td.route { font-size: 9.4px; }
+    .callout { font-size: 11.5px; padding: 10px 14px; margin-top: 12px; }
+    footer.note { margin-top: 14px; padding-top: 10px; font-size: 10px; }
   }
 </style>
 </head>
@@ -240,6 +273,7 @@
       <a href="#context">Infrastructure</a>
       <a href="#map">Module map</a>
       <a href="#reference">Route reference</a>
+      <a href="#jobs">Jobs &amp; sign-in</a>
     </div>
   </div>
 </nav>
@@ -250,12 +284,14 @@
     <div>
       <div class="eyebrow">System Architecture</div>
       <h1>What the Enshore IMS actually is, in one map</h1>
-      <p class="lede">One Next.js application covering eleven business functions — quality, HSE, assets, documents, actions, people, risk, projects, lessons learnt, management review, and admin — all sat on a single Supabase backend. This page shows how a request moves through it, and how the modules actually depend on each other.</p>
+      <p class="lede">One Next.js application covering twelve live business functions — quality (with management of change), HSE, assets, documents, actions, people, projects and inspections, lessons learnt, anonymous Speak Up reporting, field tools, and admin — plus two parked modules (risk and management review), all sat on a single Supabase backend. This page shows how a request moves through it, and how the modules actually depend on each other.</p>
     </div>
     <div class="hero-stats">
-      <div class="stat"><span class="l">Business modules</span><span class="n">11</span></div>
-      <div class="stat"><span class="l">Page routes</span><span class="n">40+</span></div>
-      <div class="stat"><span class="l">API routes</span><span class="n">19</span></div>
+      <div class="stat"><span class="l">Live modules</span><span class="n">12</span></div>
+      <div class="stat"><span class="l">Parked modules</span><span class="n">2</span></div>
+      <div class="stat"><span class="l">Page routes</span><span class="n">80</span></div>
+      <div class="stat"><span class="l">API routes</span><span class="n">46</span></div>
+      <div class="stat"><span class="l">Scheduled jobs</span><span class="n">4</span></div>
       <div class="stat"><span class="l">Backend</span><span class="n">Supabase</span></div>
       <div class="stat"><span class="l">Hosting</span><span class="n">Vercel</span></div>
     </div>
@@ -263,11 +299,11 @@
 
   <section class="block" id="context">
     <div class="block-head"><span class="idx">01</span><h2>Infrastructure — where a request actually goes</h2></div>
-    <p class="block-sub">Every page and every action in the IMS resolves to the same handful of hops. There is no separate backend service — Supabase and a handful of external APIs do all the work the Next.js app doesn't do itself.</p>
+    <p class="block-sub">Every page and every action in the IMS resolves to the same handful of hops. There is no separate backend service — Supabase, two schedulers and a handful of external APIs do all the work the Next.js app doesn't do itself.</p>
 
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 1000 470" role="img" aria-label="Diagram: a browser sends an HTTPS request to the Next.js app on Vercel, which verifies the session with Supabase Auth, reads and writes Postgres under row-level security, uploads and downloads files via Supabase Storage, sends email through Resend, and calls OpenAI from a handful of AI-specific routes; GitHub pushes to main trigger an automatic Vercel deploy.">
+        <svg viewBox="0 -66 1000 536" role="img" aria-label="Diagram: a browser sends an HTTPS request to the Next.js app on Vercel, which verifies the session with Supabase Auth, reads and writes Postgres under row-level security, uploads and downloads files via Supabase Storage, sends email through Resend, and calls OpenAI from a handful of AI-specific routes. Schedulers (Vercel Cron and a Supabase scheduler) call the app for reminders and the weekly email. Microsoft Entra ID sign-in is planned and not yet live. GitHub pushes to main trigger an automatic Vercel deploy.">
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -289,7 +325,7 @@
             <rect x="300" y="96" width="220" height="180" rx="12" fill="#005670" opacity="0.06" stroke="#005670" stroke-width="1.8"/>
             <text x="410" y="130" text-anchor="middle" font-size="14.5" font-weight="700" fill="#005670">Next.js App Router</text>
             <text x="410" y="150" text-anchor="middle" font-size="10.5" opacity="0.7">Server Components +</text>
-            <text x="410" y="164" text-anchor="middle" font-size="10.5" opacity="0.7">19 API routes</text>
+            <text x="410" y="164" text-anchor="middle" font-size="10.5" opacity="0.7">46 API routes</text>
             <text x="410" y="184" text-anchor="middle" font-size="10.5" font-family="IBM Plex Mono, monospace" opacity="0.6">hosted on Vercel</text>
             <text x="410" y="204" text-anchor="middle" font-size="10.5" opacity="0.7">shared shell: nav, theme,</text>
             <text x="410" y="218" text-anchor="middle" font-size="10.5" opacity="0.7">permissions, notifications</text>
@@ -323,35 +359,49 @@
             <text x="660" y="392" font-size="10.5" opacity="0.65">Lessons Learnt semantic search, ITP/NOI document</text>
             <text x="660" y="406" font-size="10.5" opacity="0.65">extraction, report summaries — a few routes only</text>
 
-            <line x1="522" y1="140" x2="638" y2="52" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
-            <text x="533" y="105" font-size="9.5" opacity="0.6" transform="rotate(-31 533 105)">verifies session</text>
+            <line x1="522" y1="115" x2="638" y2="53" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
+            <text x="533" y="106" font-size="9.5" opacity="0.6" transform="rotate(-28 533 106)">verifies session</text>
 
-            <line x1="522" y1="160" x2="638" y2="138" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
-            <text x="533" y="147" font-size="9.5" opacity="0.6" transform="rotate(-8 533 147)">reads / writes</text>
+            <line x1="522" y1="150" x2="638" y2="138" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
+            <text x="533" y="143" font-size="9.5" opacity="0.6" transform="rotate(-6 533 143)">reads / writes</text>
 
-            <line x1="522" y1="185" x2="638" y2="222" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
-            <text x="533" y="212" font-size="9.5" opacity="0.6" transform="rotate(14 533 212)">upload / signed URL</text>
+            <line x1="522" y1="185" x2="638" y2="223" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
+            <text x="531" y="179" font-size="9.5" opacity="0.6" transform="rotate(18 531 179)">upload / signed URL</text>
 
-            <line x1="522" y1="200" x2="638" y2="300" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
-            <text x="533" y="255" font-size="9.5" opacity="0.6" transform="rotate(43 533 255)">sends email</text>
+            <line x1="522" y1="222" x2="638" y2="303" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
+            <text x="529" y="215" font-size="9.5" opacity="0.6" transform="rotate(35 529 215)">sends email</text>
 
-            <line x1="522" y1="215" x2="638" y2="378" stroke="currentColor" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow)" opacity="0.85"/>
-            <text x="545" y="320" font-size="9.5" opacity="0.6" transform="rotate(57 545 320)">AI request (select routes)</text>
+            <line x1="522" y1="252" x2="638" y2="384" stroke="currentColor" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow)" opacity="0.85"/>
+            <text x="528" y="243" font-size="9.5" opacity="0.6" transform="rotate(49 528 243)">AI request (select routes)</text>
+
+            <rect x="640" y="-56" width="330" height="48" rx="10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.85"/>
+            <text x="660" y="-34" font-size="13" font-weight="600">Microsoft Entra ID — planned</text>
+            <text x="660" y="-18" font-size="10.5" opacity="0.65">"Sign in with Microsoft" — built, switched off</text>
+            <line x1="805" y1="-8" x2="805" y2="18" stroke="currentColor" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow)" opacity="0.85"/>
+            <text x="815" y="8" font-size="9.5" opacity="0.6">sign-in via Supabase Auth</text>
+
+            <rect x="300" y="322" width="220" height="88" rx="10" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <text x="410" y="346" text-anchor="middle" font-size="13" font-weight="600">Schedulers</text>
+            <text x="410" y="364" text-anchor="middle" font-size="10.5" opacity="0.65">Vercel Cron + Supabase scheduler</text>
+            <text x="410" y="379" text-anchor="middle" font-size="10.5" opacity="0.65">reminders, weekly lookahead</text>
+            <text x="410" y="394" text-anchor="middle" font-size="10.5" opacity="0.65">email, job watchdog</text>
+            <line x1="410" y1="322" x2="410" y2="278" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow)"/>
+            <text x="422" y="304" font-size="10" font-family="IBM Plex Mono, monospace" opacity="0.7">scheduled call + secret</text>
 
           </g>
         </svg>
       </div>
-      <figcaption>Every one of the app's ~40 pages and 19 API routes reduces to this same shape: the browser only ever talks to the Next.js app, which is the sole thing that talks to Supabase, Resend, and OpenAI. There is no other backend.</figcaption>
+      <figcaption>Every one of the app's 80 pages and 46 API routes reduces to this same shape: the browser only ever talks to the Next.js app, which is the sole thing that talks to Supabase, Resend, and OpenAI. Schedulers call the app, never the database directly. The public Speak Up pages go through the same app but are served without the IMS shell or sign-in cookies. Microsoft sign-in (dashed) is built but not yet switched on.</figcaption>
     </figure>
   </section>
 
   <section class="block" id="map">
-    <div class="block-head"><span class="idx">02</span><h2>Module map — how the eleven modules connect</h2></div>
-    <p class="block-sub">The four columns are how work actually gets grouped — field operations, quality and risk, project delivery, and the governance layer everything else depends on. The arrows are the real, working dependencies: which modules raise actions, who supplies the people/document data every form uses, and what Admin gates.</p>
+    <div class="block-head"><span class="idx">02</span><h2>Module map — how the twelve live modules connect</h2></div>
+    <p class="block-sub">The columns are how work actually gets grouped — field operations, quality and learning, project delivery, and the governance layer everything else depends on. Risk Management and Management Review are parked (hidden, not deleted) and shown faded. The arrows are the real, working dependencies: which modules raise actions, who supplies the people/document data every form uses, and what Admin gates.</p>
 
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 1180 760" role="img" aria-label="Diagram: IMS Home links to eleven modules grouped into Operations, Quality/Risk/Learning, and Project Delivery. Quality, HSE, Asset, and Risk Management each raise actions into Central Action Management. People Management and Document Control sit in a shared master-data band underneath every zone, supplying owner, reviewer, and controlled-file data to all of them. Management Review reads a read-only snapshot from every zone. The whole system is enclosed by Admin and Settings, which gates every route by role, module, and area permission.">
+        <svg viewBox="0 0 1180 760" role="img" aria-label="Diagram: IMS Home links to twelve live modules and two parked ones, grouped into Operations, Quality/Risk/Learning, and Project Delivery. Quality, HSE, Asset, and Risk Management each raise actions into Central Action Management. People Management and Document Control sit in a shared master-data band underneath every zone, supplying owner, reviewer, and controlled-file data to all of them. Management Review reads a read-only snapshot from every zone. The whole system is enclosed by Admin and Settings, which gates every route by role, module, and area permission.">
           <defs>
             <marker id="arrow2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -388,7 +438,7 @@
             <g id="node-assets">
               <rect x="66" y="220" width="150" height="56" rx="9" fill="#ffffff" stroke="#63B1BC" stroke-width="1.5"/>
               <text x="141" y="242" text-anchor="middle" font-size="11.5" font-weight="600">Asset Management</text>
-              <text x="141" y="258" text-anchor="middle" font-size="9" opacity="0.6">register · calibration</text>
+              <text x="141" y="258" text-anchor="middle" font-size="9" opacity="0.6">register · calibration · 3D print</text>
             </g>
             <g id="node-inspections">
               <rect x="228" y="220" width="166" height="56" rx="9" fill="#ffffff" stroke="#63B1BC" stroke-width="1.5"/>
@@ -399,17 +449,17 @@
             <g id="node-quality">
               <rect x="456" y="154" width="164" height="56" rx="9" fill="#ffffff" stroke="#63B1BC" stroke-width="1.5"/>
               <text x="538" y="174" text-anchor="middle" font-size="11.5" font-weight="600">Quality Management</text>
-              <text x="538" y="190" text-anchor="middle" font-size="9" opacity="0.6">NCR · Audits · MOC</text>
-            </g>
-            <g id="node-risk">
-              <rect x="628" y="154" width="146" height="56" rx="9" fill="#ffffff" stroke="#63B1BC" stroke-width="1.5"/>
-              <text x="701" y="176" text-anchor="middle" font-size="11.5" font-weight="600">Risk Management</text>
-              <text x="701" y="192" text-anchor="middle" font-size="9" opacity="0.6">register &amp; reviews</text>
+              <text x="538" y="190" text-anchor="middle" font-size="9" opacity="0.6">NCR · Audits · MOC · Reports</text>
             </g>
             <g id="node-lessons">
-              <rect x="456" y="220" width="318" height="56" rx="9" fill="#ffffff" stroke="#63B1BC" stroke-width="1.5"/>
-              <text x="615" y="242" text-anchor="middle" font-size="11.5" font-weight="600">Lessons Learnt</text>
-              <text x="615" y="258" text-anchor="middle" font-size="9" opacity="0.6">searchable knowledge base, AI-assisted recall</text>
+              <rect x="628" y="154" width="146" height="56" rx="9" fill="#ffffff" stroke="#63B1BC" stroke-width="1.5"/>
+              <text x="701" y="176" text-anchor="middle" font-size="11.5" font-weight="600">Lessons Learnt</text>
+              <text x="701" y="192" text-anchor="middle" font-size="9" opacity="0.6">knowledge base · AI recall</text>
+            </g>
+            <g id="node-risk">
+              <rect x="628" y="220" width="146" height="56" rx="9" fill="#ffffff" stroke="#63B1BC" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.55"/>
+              <text x="701" y="242" text-anchor="middle" font-size="11.5" font-weight="600" opacity="0.6">Risk Management</text>
+              <text x="701" y="258" text-anchor="middle" font-size="9" opacity="0.6">parked · data kept</text>
             </g>
 
             <g id="node-projects">
@@ -427,67 +477,68 @@
             <path d="M311,276 C311,300 480,330 490,345" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.7"/>
             <path d="M141,276 C141,320 470,355 488,358" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.7"/>
             <path d="M538,210 L560,328" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.7"/>
-            <path d="M701,210 C701,270 640,320 620,328" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.7"/>
-            <text x="700" y="300" font-size="9.5" opacity="0.6">raises actions</text>
+            <text x="466" y="262" font-size="9.5" opacity="0.6">raises actions</text>
 
-            <text x="60" y="424" font-size="10.5" font-weight="600" letter-spacing="0.06em" opacity="0.55">GOVERNANCE &amp; SHARED MASTER DATA</text>
+            <text x="60" y="544" font-size="10.5" font-weight="600" letter-spacing="0.06em" opacity="0.55">GOVERNANCE &amp; SHARED MASTER DATA</text>
             <rect x="50" y="434" width="1080" height="90" rx="12" fill="#63B1BC" opacity="0.08" stroke="#63B1BC" stroke-width="1.2"/>
 
             <g id="node-people">
-              <rect x="66" y="450" width="190" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
-              <text x="161" y="472" text-anchor="middle" font-size="11.5" font-weight="600">People Management</text>
-              <text x="161" y="488" text-anchor="middle" font-size="9" opacity="0.6">owner · reviewer · approver</text>
+              <rect x="60" y="450" width="166" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
+              <text x="143" y="472" text-anchor="middle" font-size="11.5" font-weight="600">People Management</text>
+              <text x="143" y="488" text-anchor="middle" font-size="9" opacity="0.6">owner · reviewer · approver</text>
             </g>
             <g id="node-docs">
-              <rect x="272" y="450" width="190" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
-              <text x="367" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Document Control</text>
-              <text x="367" y="488" text-anchor="middle" font-size="9" opacity="0.6">controlled files &amp; revisions</text>
+              <rect x="238" y="450" width="166" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
+              <text x="321" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Document Control</text>
+              <text x="321" y="488" text-anchor="middle" font-size="9" opacity="0.6">controlled files &amp; revisions</text>
             </g>
-            <g id="node-review">
-              <rect x="478" y="450" width="190" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
-              <text x="573" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Management Review</text>
-              <text x="573" y="488" text-anchor="middle" font-size="9" opacity="0.6">15-department snapshot</text>
+            <g id="node-review" opacity="0.55">
+              <rect x="416" y="450" width="166" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <text x="499" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Management Review</text>
+              <text x="499" y="488" text-anchor="middle" font-size="9" opacity="0.7">read-only snapshot · parked</text>
             </g>
             <g id="node-notif">
-              <rect x="684" y="450" width="190" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
-              <text x="779" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Notification Centre</text>
-              <text x="779" y="488" text-anchor="middle" font-size="9" opacity="0.6">header bell, all modules</text>
+              <rect x="594" y="450" width="166" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
+              <text x="677" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Notification Centre</text>
+              <text x="677" y="488" text-anchor="middle" font-size="9" opacity="0.6">header bell, all modules</text>
+            </g>
+            <g id="node-speakup">
+              <rect x="772" y="450" width="166" height="58" rx="9" fill="#ffffff" stroke="#005670" stroke-width="1.5"/>
+              <text x="855" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Speak Up</text>
+              <text x="855" y="488" text-anchor="middle" font-size="9" opacity="0.6">anonymous · encrypted · public</text>
             </g>
             <g id="node-admin">
-              <rect x="890" y="450" width="220" height="58" rx="9" fill="#ffffff" stroke="#A23B2E" stroke-width="1.5"/>
-              <text x="1000" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Admin / Settings</text>
-              <text x="1000" y="488" text-anchor="middle" font-size="9" opacity="0.6">roles, permissions, reference data</text>
+              <rect x="950" y="450" width="166" height="58" rx="9" fill="#ffffff" stroke="#A23B2E" stroke-width="1.5"/>
+              <text x="1033" y="472" text-anchor="middle" font-size="11.5" font-weight="600">Admin / Settings</text>
+              <text x="1033" y="488" text-anchor="middle" font-size="9" opacity="0.6">roles, permissions, reference data</text>
             </g>
 
-            <line x1="161" y1="450" x2="161" y2="392" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#arrow2)" opacity="0.55"/>
-            <line x1="367" y1="450" x2="450" y2="392" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#arrow2)" opacity="0.55"/>
-            <line x1="980" y1="450" x2="980" y2="278" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#arrow2)" opacity="0.55"/>
-            <text x="180" y="418" font-size="9.5" opacity="0.6">supplies people directory to every module above</text>
-            <text x="770" y="418" font-size="9.5" opacity="0.6">controlled files linked from Quality, HSE, Projects</text>
+            <line x1="143" y1="450" x2="143" y2="392" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#arrow2)" opacity="0.55"/>
+            <line x1="321" y1="450" x2="440" y2="392" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#arrow2)" opacity="0.55"/>
+            <line x1="1033" y1="450" x2="1033" y2="278" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#arrow2)" opacity="0.55"/>
+            <text x="156" y="418" font-size="9.5" opacity="0.6">people directory, used everywhere</text>
 
-            <path d="M280,288 C280,340 400,420 478,460" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 4" marker-end="url(#arrow2)" opacity="0.45"/>
-            <path d="M615,278 C615,330 590,400 573,448" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 4" marker-end="url(#arrow2)" opacity="0.45"/>
-            <path d="M900,278 C900,340 700,420 668,462" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 4" marker-end="url(#arrow2)" opacity="0.45"/>
-            <text x="330" y="360" font-size="9" opacity="0.55" transform="rotate(28 330 360)">read-only snapshot</text>
 
-            <path d="M590,390 C650,410 700,430 720,450" fill="none" stroke="#005670" stroke-width="1.1" marker-end="url(#arrow2)" opacity="0.6"/>
-            <text x="640" y="422" font-size="9" fill="#005670" opacity="0.75">action assigned</text>
-            <path d="M367,450 C500,432 620,435 684,462" fill="none" stroke="#005670" stroke-width="1.1" marker-end="url(#arrow2)" opacity="0.6"/>
-            <text x="500" y="428" font-size="9" fill="#005670" opacity="0.75">document workflow step</text>
+            <path d="M590,390 C640,410 670,430 677,448" fill="none" stroke="#005670" stroke-width="1.1" marker-end="url(#arrow2)" opacity="0.6"/>
+            <text x="692" y="424" font-size="9" fill="#005670" opacity="0.75">action assigned</text>
+            <path d="M321,450 C440,426 560,430 594,460" fill="none" stroke="#005670" stroke-width="1.1" marker-end="url(#arrow2)" opacity="0.6"/>
+            <text x="445" y="422" font-size="9" fill="#005670" opacity="0.75">document workflow step</text>
 
-            <g transform="translate(50, 700)" font-size="9.5" opacity="0.65">
+            <g transform="translate(50, 700)" font-size="9.5" opacity="0.7">
               <line x1="0" y1="-4" x2="20" y2="-4" stroke="currentColor" stroke-width="1.3"/>
-              <text x="26" y="0">solid = active data flow</text>
-              <line x1="180" y1="-4" x2="200" y2="-4" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3"/>
-              <text x="206" y="0">dashed = shared reference data</text>
-              <line x1="410" y1="-4" x2="430" y2="-4" stroke="currentColor" stroke-width="1" stroke-dasharray="2 4"/>
-              <text x="436" y="0">dotted = read-only reporting</text>
+              <text x="26" y="0">solid = raises or moves work</text>
+              <line x1="210" y1="-4" x2="230" y2="-4" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3"/>
+              <text x="236" y="0">dashed = shared data (people, controlled files)</text>
+              <line x1="530" y1="-4" x2="550" y2="-4" stroke="#005670" stroke-width="1.1"/>
+              <text x="556" y="0">blue = triggers a notification</text>
+              <rect x="780" y="-9" width="20" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="3 2"/>
+              <text x="806" y="0">faded dashed = parked module</text>
             </g>
 
           </g>
         </svg>
       </div>
-      <figcaption>Quality, HSE, Asset, and Risk Management all raise their own action items, but every one of them lands in the same Central Action Management register — that's where "my open work" is actually assembled from, not a separate list per module. People Management and Document Control aren't modules end-users think of as "shared services," but structurally that's exactly what they are: almost every dropdown for an owner, reviewer, or approver across the whole app reads from People Management, and every module that references a controlled document reads from Document Control.</figcaption>
+      <figcaption>Quality, HSE and Asset Management (and Risk Management when it is switched back on) all raise their own action items, but every one of them lands in the same Central Action Management register — that's where "my open work" is actually assembled from, not a separate list per module. Speak Up is deliberately the odd one out: its public page never touches the signed-in shell, so nothing links a member of staff to a report. People Management and Document Control aren't modules end-users think of as "shared services," but structurally that's exactly what they are: almost every dropdown for an owner, reviewer, or approver across the whole app reads from People Management, and every module that references a controlled document reads from Document Control.</figcaption>
     </figure>
 
     <div class="callout">
@@ -513,27 +564,67 @@
         <tbody>
           <tr><td>IMS Home</td><td class="route">/home</td><td class="zone"><span class="zone-pill zone-gov">Entry</span></td><td>Permission-aware launchpad; six selectable layouts (Card grid, Compact tiles, IMS Hub, Mission Control, Constellation, Holo Deck)</td></tr>
           <tr><td>Field Tools</td><td class="route">/field-tools</td><td class="zone"><span class="zone-pill zone-ops">Operations</span></td><td>Simplified mobile access to inspections, reports, observations, asset field records</td></tr>
-          <tr><td>HSE Management</td><td class="route">/hse, /hse/ainm, /hse/ptw, /hse/observations, /hse/calendar…</td><td class="zone"><span class="zone-pill zone-ops">Operations</span></td><td>Accident/incident/near-miss notification, permits to work, observation cards, HSE inspections and calendar</td></tr>
-          <tr><td>Asset Management</td><td class="route">/assets, /assets/calibration, /assets/inspection, /assets/maintenance…</td><td class="zone"><span class="zone-pill zone-ops">Operations</span></td><td>Asset register, calibration due-dates, inspection and maintenance history, linked actions</td></tr>
+          <tr><td>HSE Management</td><td class="route">/hse, /hse/ainm, /hse/ptw, /hse/observations, /hse/incidents, /hse/environmental, /hse/risk-assessments, /hse/calendar…</td><td class="zone"><span class="zone-pill zone-ops">Operations</span></td><td>Accident/incident/near-miss notification, permits to work (a trial), observation cards with a client report (PDF/Word) joining each observation to its actions, environmental, risk assessments, inspections and calendar</td></tr>
+          <tr><td>Asset Management</td><td class="route">/assets, /assets/calibration, /assets/inspection, /assets/maintenance, /assets/print-requests…</td><td class="zone"><span class="zone-pill zone-ops">Operations</span></td><td>Asset register, calibration due-dates, inspection and maintenance history, 3D print requests, linked actions</td></tr>
           <tr><td>Overall Inspections</td><td class="route">/inspections</td><td class="zone"><span class="zone-pill zone-ops">Operations</span></td><td>Business-wide, project-grouped 8-week inspection lookahead across every project</td></tr>
-          <tr><td>Quality Management</td><td class="route">/quality, /ncr-capa, /audits, /moc, /quality/calendar</td><td class="zone"><span class="zone-pill zone-qual">Quality</span></td><td>NCR/CAPA, internal audits and findings, Management of Change, quality dashboard</td></tr>
-          <tr><td>Risk Management</td><td class="route">/risk, /risk/register, /risk/controls, /risk/reviews…</td><td class="zone"><span class="zone-pill zone-qual">Quality</span></td><td>Risk register, controls, opportunities, periodic reviews</td></tr>
+          <tr><td>Quality Management</td><td class="route">/quality, /ncr-capa, /audits, /moc, /quality/calendar, /quality/actions, /reports</td><td class="zone"><span class="zone-pill zone-qual">Quality</span></td><td>NCR with effectiveness review, internal audits and findings (programme years, renumbering), Management of Change, agenda-first quality calendar, monthly Quality report with snapshots, control-score dashboard</td></tr>
           <tr><td>Lessons Learnt</td><td class="route">/lessons-learned</td><td class="zone"><span class="zone-pill zone-qual">Quality</span></td><td>Central knowledge repository; AI-assisted semantic search over past failures and preventive guidance</td></tr>
-          <tr><td>Project Management</td><td class="route">/projects, /projects/wadden-sea, /projects/baltic-power, /reports</td><td class="zone"><span class="zone-pill zone-proj">Project</span></td><td>Per-project workspaces, ITP tracking, NOI issuing and sign-off, project reporting</td></tr>
+          <tr><td>Project Management</td><td class="route">/projects, /projects/wadden-sea, /projects/baltic-power, /reports/project</td><td class="zone"><span class="zone-pill zone-proj">Project</span></td><td>Per-project workspaces, ITP tracking with two-gate review and approval, NOI issuing and sign-off, project reporting, MOC register annex</td></tr>
           <tr><td>Document Control</td><td class="route">/documents, /certification</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Controlled documents: draft → review → approval → live, revision history, certification tracking</td></tr>
           <tr><td>Action Management</td><td class="route">/actions</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Central register aggregating actions raised anywhere in the app; "My Actions" and "Today" personal views</td></tr>
           <tr><td>People Management</td><td class="route">/people</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Source of truth for people used in every owner/reviewer/approver dropdown across the app</td></tr>
-          <tr><td>Management Review</td><td class="route">/management-review</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Whole-business, permission-aware live snapshot across all 15 departments</td></tr>
-          <tr><td>Admin / Settings</td><td class="route">/admin, /admin/people-roles, /admin/departments…</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Users &amp; access, role/module/area permission registry, reference data, audit log</td></tr>
-          <tr><td>Process Guides</td><td class="route">/guides</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>In-app walkthroughs for Document Control, NCR, MOC, and AINM processes</td></tr>
-          <tr><td>Public entry points</td><td class="route">/login, /observe</td><td class="zone"><span class="zone-pill zone-gov">Public</span></td><td>Sign-in and self-service access requests; QR-code HSE observation submission with no login required</td></tr>
+          <tr><td>Speak Up</td><td class="route">/speak-up (public), /speak-up/cases</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Anonymous, end-to-end encrypted reporting channel. Reporters use a public mobile page reached by QR code; approved handlers work cases inside the IMS</td></tr>
+          <tr><td>Admin / Settings</td><td class="route">/admin, /admin/people-roles, /admin/departments…</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Users &amp; access, role/module/area permission registry, reference data, Speak Up handlers, audit log</td></tr>
+          <tr><td>Process Guides</td><td class="route">/guides</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>In-app walkthroughs for most modules, including Document Control, NCR, MOC, AINM, audits, observations, reports and ITP review points</td></tr>
+          <tr><td>Public entry points</td><td class="route">/login, /invite, /observe, /speak-up</td><td class="zone"><span class="zone-pill zone-gov">Public</span></td><td>Sign-in, access requests and invite acceptance; QR-code HSE observation form and anonymous Speak Up reporting, neither of which needs a login</td></tr>
+          <tr style="opacity:.6"><td>Risk Management <em>(parked)</em></td><td class="route">/risk, /risk/register, /risk/controls, /risk/reviews…</td><td class="zone"><span class="zone-pill zone-qual">Quality</span></td><td>Hidden from Home, menus and guides on 24 Nov 2026. Pages, data and permissions are kept so it can be switched back on</td></tr>
+          <tr style="opacity:.6"><td>Management Review <em>(parked)</em></td><td class="route">/management-review</td><td class="zone"><span class="zone-pill zone-gov">Governance</span></td><td>Hidden alongside Risk. Whole-business live snapshot across all departments; kept, not deleted</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
+  <section class="block" id="jobs">
+    <div class="block-head"><span class="idx">04</span><h2>Scheduled jobs and sign-in</h2></div>
+    <p class="block-sub">Two things sit outside the page-and-API shape above: work that runs on a timer with nobody signed in, and the ways a person can get in.</p>
+
+    <div class="ref-scroll">
+      <table class="ref">
+        <thead>
+          <tr><th>Job</th><th>When</th><th>Run by</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Weekly lookahead email</td><td>Wednesdays from 12:00 UK</td><td>Supabase scheduler, Vercel Cron as backup</td><td>Emails the project inspection lookahead</td></tr>
+          <tr><td>ITP reminders</td><td>Weekday mornings, 07:30</td><td>Supabase scheduler, Vercel Cron as backup</td><td>Reminders for ITP gate reviews and approvals that are waiting</td></tr>
+          <tr><td>Speak Up reminders</td><td>Every day, 07:00</td><td>Vercel Cron</td><td>One content-free email to each handler about cases nearing a target</td></tr>
+          <tr><td>Job watchdog</td><td>Every day, 14:30</td><td>Supabase scheduler</td><td>Emails an alert if any other job missed its schedule</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="ref-scroll" style="margin-top:22px">
+      <table class="ref">
+        <thead>
+          <tr><th>Sign-in route</th><th>Status</th><th>Detail</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Email and password</td><td>Live</td><td>/login</td><td>Passwords are set from an emailed invite or reset link (sent through Resend)</td></tr>
+          <tr><td>Request access</td><td>Live</td><td>/login</td><td>Public form; an Admin approves in Users &amp; Access</td></tr>
+          <tr><td>Microsoft (Entra ID)</td><td>Built, switched off</td><td>/auth/microsoft/callback</td><td>Needs Azure, Supabase and Vercel settings. When on, the People register is the access list</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <span class="glyph">→</span>
+      <div>
+        <strong>What changed since the September version:</strong> Speak Up reporting; a scheduled-jobs registry with a daily watchdog; the agenda-first Quality calendar and the monthly Quality report with saved snapshots; audit programme years and automatic renumbering; the observation client report (PDF and Word); NCR effectiveness review; photo compression on the phone observation form; and Risk Management and Management Review parked.
+      </div>
+    </div>
+  </section>
+
   <footer class="note">
-    Generated from the live route structure and shared-component wiring of the Enshore IMS codebase. Reflects the state of the app as of September 2026 — module boundaries and shared-service relationships shift as the system grows, so treat this as a map of the mechanism, not a frozen spec.
+    Generated from the live route structure and shared-component wiring of the Enshore IMS codebase. Reflects the state of the app as of 17 December 2026 — module boundaries and shared-service relationships shift as the system grows, so treat this as a map of the mechanism, not a frozen spec.
   </footer>
 
 </div>

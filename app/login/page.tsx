@@ -3,9 +3,12 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { supabase } from "../../src/lib/supabase";
+import { MICROSOFT_LOGIN_MESSAGES } from "../../src/lib/microsoftLogin";
 
 const REDIRECT_STORAGE_KEY = "asset-quality-login-redirect";
 type LoginMode = "login" | "forgot" | "reset" | "request";
+// The button only appears once Microsoft sign-in has been set up in Azure and Supabase and this is switched on in Vercel.
+const MICROSOFT_LOGIN_ON = process.env.NEXT_PUBLIC_MICROSOFT_LOGIN === "on";
 
 function LoginPageContent() {
   const searchParams = useSearchParams();
@@ -23,6 +26,30 @@ function LoginPageContent() {
     redirectTarget.startsWith("/") && !redirectTarget.startsWith("//")
       ? redirectTarget
       : "/";
+
+  // The Microsoft callback sends people back here with a reason when it could not let them in.
+  useEffect(() => {
+    const reason = searchParams.get("microsoft");
+    if (!reason) return;
+    setMode("login");
+    setMessage(MICROSOFT_LOGIN_MESSAGES[reason] || MICROSOFT_LOGIN_MESSAGES.failed);
+    const keep = searchParams.get("redirect");
+    window.history.replaceState(null, "", keep ? `/login?redirect=${encodeURIComponent(keep)}` : "/login");
+  }, [searchParams]);
+
+  async function signInWithMicrosoft() {
+    setMessage(null);
+    setLoading(true);
+    const target = window.sessionStorage.getItem(REDIRECT_STORAGE_KEY) || safeRedirectTarget;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "azure",
+      options: { scopes: "email", redirectTo: `${window.location.origin}/auth/microsoft/callback?next=${encodeURIComponent(target)}` },
+    });
+    if (error) {
+      setMessage(`Sign in with Microsoft could not start: ${error.message}`);
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (safeRedirectTarget && safeRedirectTarget !== "/") {
@@ -283,6 +310,30 @@ function LoginPageContent() {
           {loading || authLinkLoading ? "Please wait..." : mode === "login" ? "Sign in" : mode === "forgot" ? "Send reset email" : mode === "request" ? "Submit Access Request" : "Update password"}
         </button>
       </form>
+
+      {mode === "login" && MICROSOFT_LOGIN_ON ? (
+        <div style={{ marginTop: "14px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#53565A", fontSize: "13px", marginBottom: "12px" }}>
+            <span style={{ flex: 1, height: "1px", background: "#D0D0CE" }} />
+            or
+            <span style={{ flex: 1, height: "1px", background: "#D0D0CE" }} />
+          </div>
+          <button
+            type="button"
+            onClick={() => void signInWithMicrosoft()}
+            disabled={loading || authLinkLoading}
+            style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", background: "#FFFFFF", color: "#000000", border: "1px solid #005670", borderRadius: "10px", padding: "12px 16px", fontWeight: 700, cursor: loading ? "not-allowed" : "pointer" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <rect x="1" y="1" width="7.5" height="7.5" fill="#005670" />
+              <rect x="9.5" y="1" width="7.5" height="7.5" fill="#63B1BC" />
+              <rect x="1" y="9.5" width="7.5" height="7.5" fill="#63B1BC" />
+              <rect x="9.5" y="9.5" width="7.5" height="7.5" fill="#005670" />
+            </svg>
+            Sign in with Microsoft
+          </button>
+        </div>
+      ) : null}
 
       {message ? (
         <div

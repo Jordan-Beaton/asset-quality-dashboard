@@ -72,6 +72,8 @@ export async function updateSession(request: NextRequest) {
   const isPublicObservationApi =
     request.nextUrl.pathname === "/api/hse-observations" ||
     request.nextUrl.pathname === "/api/hse-observations/options";
+  // Where Microsoft sign-in returns to. The person is not signed in yet; the route checks the People register itself.
+  const isPublicMicrosoftCallback = request.nextUrl.pathname === "/auth/microsoft/callback";
   const isPublicInvitePage = request.nextUrl.pathname === "/invite";
   const isPublicInviteApi = request.nextUrl.pathname === "/api/invite-link";
   const requestedPath =
@@ -89,7 +91,8 @@ export async function updateSession(request: NextRequest) {
     isPublicObservationApi ||
     isPublicInspectionPackApi ||
     isPublicInvitePage ||
-    isPublicInviteApi
+    isPublicInviteApi ||
+    isPublicMicrosoftCallback
   ) {
     return response;
   }
