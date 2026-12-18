@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient as createServiceClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { createClient as createServerSupabaseClient } from "../../../src/lib/supabase/server";
 import { createInviteUrl, getSiteOrigin, issueInviteEmail } from "../../../src/lib/inviteLinks";
+import { STANDARD_ROLE_NAME, planStandardAccess, type StandardAccessPerson } from "../../../src/lib/standardAccess";
 
 const MASTER_ADMIN_EMAIL = "jbeaton@enshoresubsea.com";
 const MASTER_ADMIN_NAME = "Jordan Beaton";
@@ -15,6 +16,7 @@ type AdminAction =
   | "updateTabPermissions"
   | "updateCompany"
   | "updateRole"
+  | "standardAccess"
   | "addDepartment"
   | "updateDepartment"
   | "addProject"
@@ -642,6 +644,60 @@ export async function POST(request: Request) {
 
       await writeAuditLog(service, actorEmail, "Update Company Settings", "Company", updatePayload.company_name, "Company profile updated.");
       return NextResponse.json({ ok: true });
+    }
+
+    // Standard access: preview or apply the move of never-set-up people onto the Standard User role.
+    // The server works out the list itself every time (never from the browser), and leaves alone anyone already using the IMS.
+    if (action === "standardAccess") {
+      const apply = payload.apply === true;
+      const { data: standardRole, error: standardRoleError } = await service.from("ims_roles").select("id,role_name").eq("role_name", STANDARD_ROLE_NAME).maybeSingle();
+      if (standardRoleError) return NextResponse.json({ error: standardRoleError.message }, { status: 400 });
+      if (!standardRole) return NextResponse.json({ error: "The Standard User role does not exist yet. Run scripts/sql/ims_standard_user_role.sql in Supabase first." }, { status: 400 });
+
+      const { data: peopleRows, error: peopleRowsError } = await service
+        .from("people")
+        .select("id,name,email,active,access_status,system_role,permission_override,is_master_admin,quality_access,hse_access,asset_access,risk_access,document_access,action_access,people_access,management_review_access,admin_access")
+        .range(0, 4999);
+      if (peopleRowsError) return NextResponse.json({ error: peopleRowsError.message }, { status: 400 });
+
+      const { data: authList, error: authListError } = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      if (authListError) return NextResponse.json({ error: authListError.message }, { status: 400 });
+
+      // Area permission rows can run past the 1,000-row limit of a single request, so read them page by page.
+      const areaEmails = new Set<string>();
+      for (let from = 0; ; from += 1000) {
+        const { data: areaRows, error: areaError } = await service.from("ims_tab_permissions").select("email").range(from, from + 999);
+        if (areaError) return NextResponse.json({ error: areaError.message }, { status: 400 });
+        (areaRows || []).forEach((row) => { if (row.email) areaEmails.add(String(row.email).toLowerCase()); });
+        if (!areaRows || areaRows.length < 1000) break;
+      }
+
+      const plan = planStandardAccess({
+        people: (peopleRows || []) as StandardAccessPerson[],
+        authUsers: authList.users.map((user: User) => ({ email: user.email || "", last_sign_in_at: user.last_sign_in_at || null })),
+        areaPermissionEmails: areaEmails,
+      });
+
+      if (!apply) {
+        return NextResponse.json({ ok: true, role: STANDARD_ROLE_NAME, plan });
+      }
+
+      const ids = plan.change.map((person) => person.id);
+      for (let start = 0; start < ids.length; start += 100) {
+        const { error: moveError } = await service.from("people").update({ system_role: STANDARD_ROLE_NAME }).in("id", ids.slice(start, start + 100));
+        if (moveError) return NextResponse.json({ error: moveError.message }, { status: 400 });
+      }
+      await writeAuditLog(
+        service,
+        actorEmail,
+        "Apply Standard Access",
+        "Role",
+        STANDARD_ROLE_NAME,
+        `${ids.length} people moved to the ${STANDARD_ROLE_NAME} role. Everyone already using the IMS was left as they were.`,
+        { system_role: "Viewer (before)", people: plan.change.map((person) => ({ id: person.id, name: person.name })) },
+        { system_role: STANDARD_ROLE_NAME, count: ids.length },
+      );
+      return NextResponse.json({ ok: true, message: `${ids.length} people moved to ${STANDARD_ROLE_NAME}.`, moved: ids.length });
     }
 
     if (action === "updateRole") {

@@ -108,3 +108,10 @@ Admin / Settings controls login users, invites, permissions, reference data, and
 - Expand Audit Log coverage for user access, permission, setup-link and sensitive reference-data changes.
 - Add future permission areas through `IMS_PERMISSION_REGISTRY`; saving Users & Access will automatically persist the corresponding generic rows.
 - Keep the three-tab scope; do not restore Roles, Company or Notifications as cluttered top-level tabs without a proven operational need.
+
+## Standard access (18 Dec 2026)
+
+- `Standard User` is an `ims_roles` row (`scripts/sql/ims_standard_user_role.sql`, additive): Quality, HSE and Action Full; Document Control Read (a role cannot hold Part Access, which needs per-person `ims_tab_permissions` rows); Asset, Risk, Management Review, People, Admin None. Lessons Learnt, Project Management and MOC follow Quality access (`getEffectiveModuleAccess`), so they are Full too. The same SQL makes `people.system_role` default to `Standard User` for new People records.
+- Roles are applied through `people.system_role`. A person's own module settings (`people.*_access`) and per-area rows (`ims_tab_permissions`) still win, so anyone set up by hand is unaffected. Do not edit the `Viewer` role to do this: existing users with some modules unset would silently change.
+- Admin > Users & Access > Standard access previews and applies the move (`standardAccess` action in `app/api/admin-settings/route.ts`, rules in `src/lib/standardAccess.ts`, tests in `scripts/tests/standardaccess.test.mts`). The server recomputes the list on every call. It moves only people who are active, have an email, have no personal access settings, no area rows, have never signed in, and are on Viewer. Everyone else is left alone and listed by reason in the preview. The move is written to the audit log with the names moved.
+- Known gap: `GET /api/admin-settings` reads `ims_tab_permissions` with Supabase's default 1,000-row limit, so the Admin screen can under-report area permissions for people past that limit. The standard access action reads them page by page and is not affected.

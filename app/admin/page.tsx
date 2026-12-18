@@ -10,6 +10,7 @@ import { QualityPageHero } from "../../src/components/QualityPageHero";
 import SpeakUpAdminPanel from "../../src/components/speakup/SpeakUpAdminPanel";
 import { AddProjectPanel } from "../../src/components/AddProjectPanel";
 import { IMS_PERMISSION_REGISTRY } from "../../src/lib/imsPermissionRegistry";
+import type { StandardAccessPlan, StandardAccessReason } from "../../src/lib/standardAccess";
 import { useUrlState } from "../../src/lib/useUrlState";
 import {
   imsColours,
@@ -374,6 +375,7 @@ export default function AdminDashboardPage() {
   const [message, setMessage] = useState("Loading Admin / Settings...");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [standardPlan, setStandardPlan] = useState<StandardAccessPlan | null>(null);
   const [inviteForm, setInviteForm] = useState({
     request_id: "",
     name: "",
@@ -685,6 +687,32 @@ export default function AdminDashboardPage() {
     } finally {
       setIsSaving(false);
     }
+  }
+
+  // Standard access: preview, then apply. The server decides who moves; this only shows the list and asks for the go-ahead.
+  async function previewStandardAccess() {
+    if (!requireEditPermission("preview standard access")) return;
+    setIsSaving(true);
+    try {
+      const response = await fetch("/api/admin-settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "standardAccess", payload: { apply: false } }) });
+      const json = await response.json();
+      if (!response.ok) { setMessage(json.error || "The preview could not be made."); setStandardPlan(null); return; }
+      setStandardPlan(json.plan as StandardAccessPlan);
+      setMessage(`Standard access preview ready: ${(json.plan as StandardAccessPlan).change.length} people would move. Nothing has changed yet.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The preview could not be made.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function applyStandardAccess() {
+    if (!standardPlan || !requireEditPermission("apply standard access")) return;
+    const count = standardPlan.change.length;
+    if (!count) { setMessage("Nobody needs moving."); return; }
+    if (!window.confirm(`Move ${count} people onto the Standard User role? Anyone already using the IMS stays exactly as they are.`)) return;
+    const ok = await postAdminAction("standardAccess", { apply: true }, `${count} people moved to Standard User.`);
+    if (ok) setStandardPlan(null);
   }
 
   async function inviteUser() {
@@ -1174,6 +1202,41 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
             ) : null}
+          </ImsPanel>
+
+          <ImsPanel title="Standard access" subtitle="Default permissions for everyone who has not been set up individually. Preview first; nothing changes until you press Apply." style={{ scrollMarginTop: 90 }}>
+            <div style={{ display: "grid", gap: 12 }}>
+              <div style={{ color: "#53565A", fontSize: 14 }}>
+                The <strong>Standard User</strong> role gives: Quality Management, Management of Change, Lessons Learnt, Project Management, HSE Management and Action Management <strong>Full</strong>; Document Control <strong>view only</strong>; Asset Management, Risk Management, Management Review, People Management and Admin / Settings <strong>no access</strong>. New people are added on this role automatically. Anyone already using the IMS keeps what they have.
+              </div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <ImsButton variant="secondary" onClick={() => void previewStandardAccess()} disabled={isSaving || !canEditAdmin}>Preview who would move</ImsButton>
+                {standardPlan ? <ImsButton onClick={() => void applyStandardAccess()} disabled={isSaving || !canEditAdmin || !standardPlan.change.length}>{`Apply to ${standardPlan.change.length} people`}</ImsButton> : null}
+                {standardPlan ? <ImsButton variant="secondary" onClick={() => setStandardPlan(null)} disabled={isSaving}>Clear preview</ImsButton> : null}
+              </div>
+              {standardPlan ? (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {(
+                    [
+                      ["change", "Would move to Standard User"],
+                      ["has-own-access", "Left alone: already set up by hand (own access settings)"],
+                      ["has-area-access", "Left alone: already have area-level permissions"],
+                      ["has-signed-in", "Left alone: have already signed in"],
+                      ["other-role", "Left alone: on a different role"],
+                      ["deactivated", "Left alone: deactivated"],
+                      ["no-email", "Left alone: no email address"],
+                    ] as Array<[StandardAccessReason, string]>
+                  ).map(([reason, label]) => (
+                    <details key={reason} open={reason === "has-signed-in" || reason === "other-role"} style={{ border: "1px solid #D0D0CE", borderRadius: 10, padding: "8px 12px" }}>
+                      <summary style={{ cursor: "pointer", fontWeight: 700 }}>{label} ({standardPlan[reason].length})</summary>
+                      <div style={{ marginTop: 8, color: "#53565A", fontSize: 13, lineHeight: 1.6 }}>
+                        {standardPlan[reason].length ? standardPlan[reason].map((person) => person.name).join(", ") : "Nobody."}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </ImsPanel>
 
           <ImsPanel title="Users & Access" subtitle="Search a user, open their panel, and manage access without changing the People Management record.">

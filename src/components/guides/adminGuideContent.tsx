@@ -307,8 +307,10 @@ function SectionLinks() {
       <p style={pStyle}>A person with no email address cannot be invited. The Send Invite, Resend Setup and Copy Setup Link buttons are not offered for the Master Admin or for deactivated people, and Send Invite / Resend Setup disappears once the person has signed in.</p>
       <div style={callout("info")}>
         <span>ℹ</span>
-        <div>Users can also reset their own password from the sign-in page with <strong>Forgot password?</strong>. A Microsoft sign-in option is being considered but is not built yet.</div>
+        <div>Users can also reset their own password from the sign-in page with <strong>Forgot password?</strong>. People can also use <strong>Sign in with Microsoft</strong> on the sign-in page. They only get in if their Microsoft email matches an active person in the People Register, so adding someone there is enough for them to sign in. No invite or password is needed.</div>
       </div>
+      <h3 style={h3Style}>Standard access for everyone else</h3>
+      <p style={pStyle}>The <strong>Standard User</strong> role is the default for people who have not been set up individually: Quality Management, Management of Change, Lessons Learnt, Project Management, HSE Management and Action Management <strong>Full</strong>; Document Control <strong>view only</strong>; Asset Management, Risk Management, Management Review, People Management and Admin / Settings <strong>no access</strong>. New people added to the People Register start on it. On the Users &amp; Access tab, <strong>Standard access</strong> shows who would move onto it (<strong>Preview who would move</strong>), then <strong>Apply</strong> moves them. Anyone already using the IMS, set up by hand, or on another role is left exactly as they are, and the preview lists them by reason so you can check first. To give someone more or less than the default, open their panel and set their own access, which always wins over the role.</p>
     </>
   );
 }

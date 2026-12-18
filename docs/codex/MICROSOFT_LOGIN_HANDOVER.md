@@ -1,6 +1,8 @@
 # Microsoft (Entra ID) sign-in
 
-Status: code built 17 Dec 2026, switched OFF until the Azure and Supabase settings below are done and `NEXT_PUBLIC_MICROSOFT_LOGIN=on` is set in Vercel. Password sign-in is unchanged and stays alongside it.
+Status: LIVE since 18 Dec 2026 (tested end to end by Jordan). Azure, Supabase and `NEXT_PUBLIC_MICROSOFT_LOGIN=on` in Vercel are all set. Password sign-in is unchanged and stays alongside it.
+
+What it took in practice: an Entra administrator had to grant tenant-wide admin consent for the app (the IMS admin account is not an Entra admin, so the consent screen said "Approval required"). The optional `email` claim was not needed. The client secret expires on **13 Dec 2028**: before then create a new secret in Azure and update it in Supabase (no code change).
 
 ## How it works
 
@@ -38,12 +40,10 @@ Settings that must be in place in Azure:
 ## Behaviour to know
 
 - A Microsoft account that is not in People still creates an empty sign-in record in Supabase Authentication, then is signed out by the callback. It has no access; an Admin can delete the record. Turning off "Allow new users to sign up" in Supabase would stop this but would also stop first-time sign-in for people who have no password account yet, so leave it on.
-- Existing password users: Supabase links the Microsoft identity to the existing account when the email matches. Test with an existing account before announcing it.
+- Existing password users: Supabase links the Microsoft identity to the existing account when the email matches. Confirmed on 18 Dec 2026: the admin account shows one row with "Azure, Email" in Supabase Authentication, Users, and keeps its access.
 - A person who leaves is blocked at Microsoft by disabling their Entra account. The IMS-side Deactivated check (see PEOPLE_MANAGEMENT_HANDOVER.md "Parked Work") is still parked.
 - The bulk "invite everyone" button stays unbuilt. With this route it may not be needed: People plus Microsoft sign-in replaces the invite.
 
 ## Not yet checked
 
-- A real sign-in end to end (needs the settings above).
-- Whether Supabase links to an existing password account by email, or creates a second one.
 - Phone browsers and the installed home-screen app (the redirect leaves the page and comes back).
