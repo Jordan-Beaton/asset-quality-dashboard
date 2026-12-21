@@ -48,6 +48,17 @@ import {
 import { downloadRegisterExcel, excelDateStamp } from "../../../src/lib/registerExcel";
 import { openFileUrl } from "../../../src/lib/fileOpen";
 import { ClientReportPanel } from "../../../src/components/ClientReportPanel";
+import { ObservationEditForm, ObservationEditHistory } from "../../../src/components/ObservationEditPanel";
+import { compressImageForUpload } from "../../../src/lib/imageCompress";
+import { uploadContentType } from "../../../src/lib/fileTypes";
+import {
+  clipEditText,
+  diffObservationFields,
+  safeEvidenceName,
+  validateObservationEdit,
+  type EditableObservationField,
+  type ObservationEditEntry,
+} from "../../../src/lib/observationEdits";
 
 export const dynamic = "force-dynamic";
 
@@ -179,6 +190,10 @@ export default function HseObservationsPage() {
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
   const [actions, setActions] = useState<LinkedActionRecord[]>([]);
   const [people, setPeople] = useState<PersonOption[]>([]);
+  // Edit history. Editing is only offered once its table exists (scripts/sql/hse_observation_edits.sql), so no change is ever unrecorded.
+  const [edits, setEdits] = useState<ObservationEditEntry[]>([]);
+  const [editsReady, setEditsReady] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [activeView, setActiveView] = useUrlState<View>("view", "dashboard", ["dashboard", "register", "qr"]);
   const [selectedId, setSelectedId] = useUrlState("selected", "");
   const selectedDetailRef = useRef<HTMLDivElement | null>(null);
@@ -236,11 +251,12 @@ export default function HseObservationsPage() {
 
   async function loadData() {
     setLoading(true);
-    const [observationRes, evidenceRes, actionRes, peopleRes] = await Promise.all([
+    const [observationRes, evidenceRes, actionRes, peopleRes, editsRes] = await Promise.all([
       supabase.from("hse_observations").select("*").order("created_at", { ascending: false }),
       supabase.from("hse_observation_evidence").select("*").order("uploaded_at", { ascending: false }),
       supabase.from("actions").select("*").order("action_number", { ascending: true }),
       supabase.from("people").select("id,name,email,role,department,active").eq("active", true).order("name", { ascending: true }),
+      supabase.from("hse_observation_edits").select("*").order("edited_at", { ascending: false }),
     ]);
 
     const warnings = [observationRes.error?.message, evidenceRes.error?.message, actionRes.error?.message, peopleRes.error?.message].filter(Boolean);
@@ -248,6 +264,8 @@ export default function HseObservationsPage() {
     if (!evidenceRes.error) setEvidence((evidenceRes.data || []) as EvidenceRecord[]);
     if (!actionRes.error) setActions((actionRes.data || []) as LinkedActionRecord[]);
     if (!peopleRes.error) setPeople((peopleRes.data || []) as PersonOption[]);
+    setEditsReady(!editsRes.error);
+    if (!editsRes.error) setEdits((editsRes.data || []) as ObservationEditEntry[]);
     setMessage(warnings.length ? `Loaded with warning: ${warnings[0]}` : "Observation register ready.");
     setLoading(false);
   }
@@ -557,6 +575,136 @@ export default function HseObservationsPage() {
     await loadData();
   }
 
+  const selectedEdits = useMemo(() => edits.filter((entry) => entry.observation_id === selectedRecord?.id), [edits, selectedRecord?.id]);
+
+  // Saves an edit to the card details and/or adds photos. The history row is part of the save: if it cannot be written, the
+  // change is put back and nothing is left half done. The person who submitted the observation is emailed what changed.
+  async function saveObservationEdit(values: Partial<Record<EditableObservationField, string>>, files: File[], reason: string) {
+    if (!selectedRecord) return false;
+    if (!requireEditPermission("Editing observations")) return false;
+    if (!editsReady) {
+      setMessage("Edit history is not set up yet. Run scripts/sql/hse_observation_edits.sql in Supabase first.");
+      return false;
+    }
+    const record = selectedRecord;
+    const changes = diffObservationFields(record, values);
+    const problem = validateObservationEdit({ changes, photoCount: files.length, reason });
+    if (problem) {
+      setMessage(problem);
+      return false;
+    }
+
+    setSavingEdit(true);
+    const uploadedPaths: string[] = [];
+    const removeUploads = async () => {
+      if (!uploadedPaths.length) return;
+      await supabase.from("hse_observation_evidence").delete().in("file_path", uploadedPaths);
+      await supabase.storage.from(evidenceBucket).remove(uploadedPaths);
+    };
+    try {
+      let editorName = "";
+      let editorEmail = "";
+      try {
+        const { data: userData } = await supabase.auth.getUser();
+        editorEmail = userData.user?.email || "";
+        if (editorEmail) {
+          const { data: person } = await supabase.from("people").select("name").ilike("email", editorEmail).maybeSingle();
+          editorName = (person?.name as string | undefined) || "";
+        }
+      } catch {
+        editorName = "";
+      }
+
+      const added: Array<{ observation_id: string; file_name: string; file_path: string; file_size: number; content_type: string | null }> = [];
+      const failed: string[] = [];
+      for (const [index, original] of files.entries()) {
+        const file = await compressImageForUpload(original);
+        const path = `hse-observations/${record.id}/${Date.now()}-${index}-${safeEvidenceName(file.name)}`;
+        const upload = await supabase.storage.from(evidenceBucket).upload(path, file, { upsert: false, contentType: uploadContentType(file) });
+        if (upload.error) {
+          failed.push(original.name);
+          continue;
+        }
+        uploadedPaths.push(path);
+        added.push({ observation_id: record.id, file_name: original.name, file_path: path, file_size: file.size, content_type: file.type || null });
+      }
+      if (files.length && !added.length && !changes.length) {
+        setMessage("None of the photos could be uploaded, so nothing was saved. Check the signal and try again.");
+        return false;
+      }
+      if (added.length) {
+        const { error: evidenceError } = await supabase.from("hse_observation_evidence").insert(added);
+        if (evidenceError) {
+          await supabase.storage.from(evidenceBucket).remove(uploadedPaths);
+          setMessage(`Photos could not be saved: ${evidenceError.message}. Nothing was changed.`);
+          return false;
+        }
+      }
+
+      if (changes.length) {
+        const payload: Record<string, string | null> = {};
+        changes.forEach((change) => { payload[change.field] = change.after || null; });
+        const { error: updateError } = await supabase.from("hse_observations").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", record.id);
+        if (updateError) {
+          await removeUploads();
+          setMessage(`Edit failed: ${updateError.message}`);
+          return false;
+        }
+      }
+
+      const { error: historyError } = await supabase.from("hse_observation_edits").insert({
+        observation_id: record.id,
+        edited_by: editorName || editorEmail || null,
+        edited_by_email: editorEmail || null,
+        reason: reason.trim(),
+        changes,
+        photo_names: added.map((file) => file.file_name),
+      });
+      if (historyError) {
+        if (changes.length) {
+          const back: Record<string, string | null> = {};
+          changes.forEach((change) => { back[change.field] = change.before || null; });
+          await supabase.from("hse_observations").update({ ...back, updated_at: record.updated_at }).eq("id", record.id);
+        }
+        await removeUploads();
+        setMessage(`The edit was not saved because its history could not be recorded: ${historyError.message}`);
+        return false;
+      }
+
+      const reporterName = (record.reporter_name || "").trim();
+      const reporter = reporterName ? people.find((candidate) => candidate.name.toLowerCase() === reporterName.toLowerCase()) : undefined;
+      let emailed = false;
+      if (reporter?.email && reporter.email.toLowerCase() !== editorEmail.toLowerCase()) {
+        emailed = true;
+        void fetch("/api/notify-assignment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "edited",
+            recipientEmail: reporter.email,
+            recipientName: reporter.name,
+            itemType: "HSE Observation",
+            itemRef: record.observation_number,
+            itemTitle: (values.title ?? record.title) || undefined,
+            editedBy: editorName || editorEmail,
+            editReason: reason.trim(),
+            changes: changes.map((change) => ({ label: change.label, before: clipEditText(change.before), after: clipEditText(change.after) })),
+            photosAdded: added.length,
+            itemUrl: `${window.location.origin}/hse/observations?observation=${encodeURIComponent(record.observation_number)}`,
+          }),
+        });
+      }
+
+      setMessage(
+        `${record.observation_number} edited and recorded in History.${added.length ? ` ${added.length} photo${added.length === 1 ? "" : "s"} added.` : ""}${failed.length ? ` ${failed.length} could not be uploaded: ${failed.join(", ")}.` : ""}${emailed ? " The person who submitted it has been emailed." : ""}`,
+      );
+      await loadData();
+      return true;
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function deleteSelectedRecord(record: ObservationRecord) {
     if (!requireEditPermission("Deleting observations")) return;
 
@@ -814,6 +962,10 @@ export default function HseObservationsPage() {
               people={people}
               onOpenEvidence={openEvidence}
               onUpdate={updateSelectedRecord}
+              edits={selectedEdits}
+              editsReady={editsReady}
+              savingEdit={savingEdit}
+              onSaveEdit={saveObservationEdit}
               onDelete={deleteSelectedRecord}
               createActionHref={createActionHref}
               canCreateAction={canCreateObservation}
@@ -865,6 +1017,10 @@ function ObservationDetail({
   people,
   onOpenEvidence,
   onUpdate,
+  edits,
+  editsReady,
+  savingEdit,
+  onSaveEdit,
   onDelete,
   createActionHref,
   canCreateAction,
@@ -878,6 +1034,10 @@ function ObservationDetail({
   people: PersonOption[];
   onOpenEvidence: (path: string) => void;
   onUpdate: (payload: Partial<ObservationRecord>) => void;
+  edits: ObservationEditEntry[];
+  editsReady: boolean;
+  savingEdit: boolean;
+  onSaveEdit: (values: Partial<Record<EditableObservationField, string>>, files: File[], reason: string) => Promise<boolean>;
   onDelete: (record: ObservationRecord) => void;
   createActionHref: string;
   canCreateAction: boolean;
@@ -890,6 +1050,7 @@ function ObservationDetail({
   const [draftCloseout, setDraftCloseout] = useState(record?.closeout_notes || "");
   const [draftKeyMessage, setDraftKeyMessage] = useState(record?.key_message || "");
   const [showReport, setShowReport] = useState(false);
+  const [editing, setEditing] = useState(false);
   const reportRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -901,6 +1062,7 @@ function ObservationDetail({
 
   useEffect(() => {
     setShowReport(false);
+    setEditing(false);
   }, [record?.id]);
 
   // The panel sits below the record, so bring it into view when it opens.
@@ -982,7 +1144,7 @@ function ObservationDetail({
         steps={steps}
         missing={outstanding}
         reportLabel="History"
-        side={historyRows.length ? <DocPreview title="History" sections={[{ heading: "Timeline", rows: historyRows }]} /> : undefined}
+        side={historyRows.length ? <><DocPreview title="History" sections={[{ heading: "Timeline", rows: historyRows }]} /><ObservationEditHistory entries={edits} /></> : undefined}
         header={
           <RecordHeader
             id={record.observation_number}
@@ -1004,7 +1166,29 @@ function ObservationDetail({
         }
       >
         <WorkbenchStep stepKey="card">
-          <div className="observation-detail-grid" style={kvGridStyle}>
+          {editsReady && canEdit ? (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+              <span style={{ color: imsColours.muted, fontSize: 13, fontWeight: 700 }}>
+                {edits.length ? `Edited ${edits.length} time${edits.length === 1 ? "" : "s"}. See History.` : "As submitted."}
+              </span>
+              {editing ? null : <ImsButton variant="secondary" onClick={() => setEditing(true)} title="Correct details or add photos. Every change is recorded.">Edit details</ImsButton>}
+            </div>
+          ) : edits.length ? (
+            <div style={{ color: imsColours.muted, fontSize: 13, fontWeight: 700, marginBottom: 12 }}>Edited {edits.length} time{edits.length === 1 ? "" : "s"}. See History.</div>
+          ) : null}
+          {editing ? (
+            <ObservationEditForm
+              record={record}
+              saving={savingEdit}
+              onCancel={() => setEditing(false)}
+              onSave={async (values, files, reason) => {
+                const saved = await onSaveEdit(values, files, reason);
+                if (saved) setEditing(false);
+                return saved;
+              }}
+            />
+          ) : null}
+          <div className="observation-detail-grid" style={{ ...kvGridStyle, ...(editing ? { display: "none" } : {}) }}>
             <KeyValue label="Submitted As" value={record.reporter_type || "Quick Fill"} />
             <KeyValue label="Submitted By" value={record.reporter_name || "Not provided"} />
             <KeyValue label="Company / Organisation" value={record.reporter_company} />

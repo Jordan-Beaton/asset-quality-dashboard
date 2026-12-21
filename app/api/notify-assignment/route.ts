@@ -4,7 +4,8 @@ import { writeNotification } from "../../../src/lib/notifications";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
-function notificationTitleFor(kind: "assigned" | "status-changed" | "closed-out", itemType: string, itemRef: string, status?: string) {
+function notificationTitleFor(kind: "assigned" | "status-changed" | "closed-out" | "edited", itemType: string, itemRef: string, status?: string) {
+  if (kind === "edited") return `${itemType} ${itemRef} was edited`;
   if (kind === "assigned") return `${itemType} ${itemRef} assigned to you`;
   if (kind === "status-changed") return `${itemType} ${itemRef} status updated${status ? ` to "${status}"` : ""}`;
   return `${itemType} ${itemRef} closed out`;
@@ -56,7 +57,12 @@ export async function POST(req: NextRequest) {
   const body = await req.json() as {
     recipientEmail: string;
     recipientName?: string;
-    kind?: "assigned" | "status-changed" | "closed-out";
+    kind?: "assigned" | "status-changed" | "closed-out" | "edited";
+    // For kind "edited": what changed (already shortened by the sender), who changed it, and why.
+    changes?: Array<{ label: string; before: string; after: string }>;
+    editedBy?: string;
+    editReason?: string;
+    photosAdded?: number;
     itemType: string;
     itemRef: string;
     itemTitle?: string;
@@ -79,6 +85,10 @@ export async function POST(req: NextRequest) {
     status,
     dueDate,
     closeOutComments,
+    changes,
+    editedBy,
+    editReason,
+    photosAdded,
     itemUrl,
     headline: headlineOverride,
     intro: introOverride,
@@ -98,6 +108,8 @@ export async function POST(req: NextRequest) {
     subject = `IMS: You've been assigned ${itemRef}${itemTitle ? ` – ${itemTitle}` : ""}`;
   } else if (kind === "status-changed") {
     subject = `IMS: ${itemRef} status updated${status ? ` to "${status}"` : ""}`;
+  } else if (kind === "edited") {
+    subject = `IMS: ${itemRef} has been edited`;
   } else {
     subject = `IMS: ${itemRef} has been closed out`;
   }
@@ -108,6 +120,9 @@ export async function POST(req: NextRequest) {
   if (kind === "assigned") {
     headline = `You have been assigned a ${itemType}`;
     intro = `You have been assigned as the owner of the following ${itemType}. Please log in to the Enshore IMS to review the details and take action.`;
+  } else if (kind === "edited") {
+    headline = `${itemType} has been edited`;
+    intro = `${editedBy ? escapeHtml(editedBy) : "Someone"} has edited the ${itemType} you submitted. This is what changed.`;
   } else if (kind === "status-changed") {
     headline = `${itemType} status has been updated`;
     intro = `The status of the following ${itemType} has been updated. Log in to the Enshore IMS to view the current position.`;
@@ -131,7 +146,14 @@ export async function POST(req: NextRequest) {
   if (dueDate) {
     rows.push(detailRow("Due Date", `<span style="font-size:13px;color:#000000;font-family:Arial,Helvetica,sans-serif;">${dueDate}</span>`));
   }
-  if (closeOutComments) {
+  if (kind === "edited") {
+    const cell = (value: string) => escapeHtml(value).replace(/\n/g, "<br/>");
+    (changes || []).slice(0, 15).forEach((change) => {
+      rows.push(detailRow(escapeHtml(change.label), `<span style="font-size:12px;color:#53565A;text-decoration:line-through;font-family:Arial,Helvetica,sans-serif;">${cell(change.before)}</span><br/><span style="font-size:13px;color:#000000;font-weight:700;line-height:1.6;font-family:Arial,Helvetica,sans-serif;">${cell(change.after)}</span>`));
+    });
+    if (photosAdded) rows.push(detailRow("Photos", `<span style="font-size:13px;color:#000000;font-family:Arial,Helvetica,sans-serif;">${photosAdded} photo${photosAdded === 1 ? "" : "s"} added</span>`));
+    if (editReason) rows.push(detailRow("Reason", `<span style="font-size:13px;color:#000000;line-height:1.6;font-family:Arial,Helvetica,sans-serif;">${cell(editReason)}</span>`, true));
+  } else if (closeOutComments) {
     const escaped = closeOutComments.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br/>");
     rows.push(detailRow("Close-out Comments", `<span style="font-size:13px;color:#000000;line-height:1.6;font-family:Arial,Helvetica,sans-serif;">${escaped}</span>`, true));
   } else if (rows.length > 0) {
