@@ -30,9 +30,10 @@ At phone widths the workspace inherits the whole-IMS bottom navigation, one-colu
 
 ## Internal ITP (part 1, 22 Dec 2026)
 
-- Route `/projects/internal-itp` (`src/components/InternalItpPage.tsx`), one page for every project plus `Enshore internal (no project)` (`project_key` null). Each project workspace has an `Internal ITP` tab linking to it with `?project=`, and it is in the Project Management sidebar. Permission area `projects / internal-itp`.
+- Route `/projects/internal-itp` (`src/components/InternalItpPage.tsx`), one page for every project. Every ITP belongs to a project (owner confirmed internal ITPs are project related; the no-project choice was removed on 22 Dec 2026). Each project workspace has an `Internal ITP` tab linking to it with `?project=`, and it is in the Project Management sidebar. Permission area `projects / internal-itp`.
 - Upload a Word or Excel ITP; it is read in the browser by `src/lib/internalItp.ts`, which does not depend on a template: numbered activities (1.1) mark the table, party columns are those filled with control codes, other columns are matched by heading. The uploader confirms Enshore's column, what each code means, steps to keep, run names (for example one per cable) and optionally who does each role. Steps whose timing says re-confirm are flagged on later runs.
 - Tables `internal_itps`, `internal_itp_runs`, `internal_itp_run_steps` (`scripts/sql/internal_itp.sql`); the file is stored in the `project-documents` bucket under `internal-itp/`. Tests: `scripts/tests/internalitp.test.mts`.
+- Revisions: `Upload new revision` reads the new file, carries over project, Enshore column, code meanings, run names and assignees, shows added/removed/changed steps (`compareRevisions`), links `supersedes_id` and sets `superseded_at` on the old one, which stays readable under Earlier revisions. Deleting the newest revision makes the previous one current. When sign-off is built, decide which signed steps carry over (unchanged steps only).
 - Holds only warn (agreed with the owner). Not built yet, agreed next: phone sign-off with photo evidence including no-signal saving, client sign-off by stage or single step using the existing emailed one-time code, then a hold point board and PDF record. Nothing is signed off in part 1.
 
 ## Supplier ITP Programme

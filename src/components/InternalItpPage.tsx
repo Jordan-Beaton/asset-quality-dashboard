@@ -13,6 +13,7 @@ import { safeEvidenceName } from "../lib/observationEdits";
 import {
   ITP_POINT_KINDS,
   buildRunSteps,
+  compareRevisions,
   guessOwnParty,
   guessPointKind,
   needsReconfirm,
@@ -27,7 +28,8 @@ import {
 const BUCKET = "project-documents";
 const INTERNAL = "internal";
 
-type Itp = { id: string; project_key: string | null; title: string; doc_number: string | null; revision: string | null; file_name: string | null; file_path: string | null; own_party: string | null; created_by_name: string | null; created_at: string };
+type Itp = { id: string; project_key: string | null; title: string; doc_number: string | null; revision: string | null; file_name: string | null; file_path: string | null; own_party: string | null; created_by_name: string | null; created_at: string; code_kinds?: Record<string, ItpPointKind> | null; supersedes_id?: string | null; superseded_at?: string | null };
+type Previous = { itp: Itp; runLabels: string[]; steps: RunStep[] };
 type Run = { id: string; itp_id: string; label: string; position: number };
 type RunStep = { id: string; run_id: string; position: number; stage: string | null; step_number: string | null; activity: string; acceptance: string | null; record_required: string | null; timing: string | null; role: string | null; party_codes: Record<string, string> | null; point_kind: ItpPointKind; assigned_to: string | null; reconfirm: boolean; state: string };
 
@@ -78,6 +80,8 @@ export function InternalItpPage() {
   const [projectFilter, setProjectFilter] = useUrlState("project", "");
   const [view, setView] = useUrlState<"list" | "new">("view", "list", ["list", "new"]);
   const [runId, setRunId] = useUrlState("run", "");
+  // Set while uploading a new revision of an existing ITP.
+  const [previous, setPrevious] = useState<Previous | null>(null);
   const [itps, setItps] = useState<Itp[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [steps, setSteps] = useState<RunStep[]>([]);
@@ -85,7 +89,7 @@ export function InternalItpPage() {
   const [ready, setReady] = useState<boolean | null>(null);
   const [message, setMessage] = useState("Loading internal ITPs...");
 
-  const projectName = useCallback((key: string | null) => (key ? projects.find((project) => project.key === key)?.name || key : "Enshore internal (no project)"), [projects]);
+  const projectName = useCallback((key: string | null) => (key ? projects.find((project) => project.key === key)?.name || key : "No project"), [projects]);
 
   const load = useCallback(async () => {
     const [itpRes, runRes, peopleRes] = await Promise.all([
@@ -120,7 +124,32 @@ export function InternalItpPage() {
     void loadSteps(runId);
   }, [runId, loadSteps]);
 
-  const shown = itps.filter((itp) => !projectFilter || (projectFilter === INTERNAL ? !itp.project_key : itp.project_key === projectFilter));
+  const shown = itps.filter((itp) => !itp.superseded_at && (!projectFilter || (projectFilter === INTERNAL ? !itp.project_key : itp.project_key === projectFilter)));
+
+  // Every earlier revision of an ITP, newest first.
+  const earlierRevisions = (itp: Itp) => {
+    const found: Itp[] = [];
+    let id = itp.supersedes_id;
+    while (id && found.length < 50) {
+      const next = itps.find((item) => item.id === id);
+      if (!next) break;
+      found.push(next);
+      id = next.supersedes_id;
+    }
+    return found;
+  };
+
+  async function startRevision(itp: Itp) {
+    if (!canCreate) return;
+    const itpRuns = runs.filter((item) => item.itp_id === itp.id);
+    const { data, error } = itpRuns.length
+      ? await supabase.from("internal_itp_run_steps").select("*").eq("run_id", itpRuns[0].id).order("position", { ascending: true })
+      : { data: [], error: null };
+    if (error) return setMessage(`The current revision could not be read: ${error.message}`);
+    setPrevious({ itp, runLabels: itpRuns.map((item) => item.label), steps: (data || []) as RunStep[] });
+    setView("new");
+    setMessage(`Choose the new revision of ${itp.title}.`);
+  }
   const run = runs.find((item) => item.id === runId) || null;
   const runItp = run ? itps.find((itp) => itp.id === run.itp_id) || null : null;
 
@@ -137,6 +166,8 @@ export function InternalItpPage() {
     const { error } = await supabase.from("internal_itps").delete().eq("id", itp.id);
     if (error) return setMessage(`Delete failed: ${error.message}`);
     if (itp.file_path) await supabase.storage.from(BUCKET).remove([itp.file_path]);
+    // Removing the newest revision makes the one before it current again.
+    if (itp.supersedes_id) await supabase.from("internal_itps").update({ superseded_at: null }).eq("id", itp.supersedes_id);
     setMessage(`${itp.title} deleted.`);
     await load();
   }
@@ -175,13 +206,15 @@ export function InternalItpPage() {
         </ImsPanel>
       ) : view === "new" ? (
         <NewItp
+          previous={previous}
           projects={projects}
           people={people}
           startProject={projectFilter}
           canCreate={canCreate}
           onMessage={setMessage}
-          onCancel={() => setView("list")}
+          onCancel={() => { setPrevious(null); setView("list"); }}
           onCreated={async (project) => {
+            setPrevious(null);
             setProjectFilter(project || INTERNAL);
             setView("list");
             await load();
@@ -195,10 +228,9 @@ export function InternalItpPage() {
               <select style={{ ...imsInputStyle, minWidth: 240 }} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
                 <option value="">All projects</option>
                 {projects.map((project) => <option key={project.key} value={project.key}>{project.name}</option>)}
-                <option value={INTERNAL}>Enshore internal (no project)</option>
               </select>
             </label>
-            <ImsButton onClick={() => setView("new")} disabled={!canCreate}>Upload an ITP</ImsButton>
+            <ImsButton onClick={() => { setPrevious(null); setView("new"); }} disabled={!canCreate}>Upload an ITP</ImsButton>
           </div>
           {shown.length ? (
             <div style={{ display: "grid", gap: 12 }}>
@@ -209,11 +241,27 @@ export function InternalItpPage() {
                       <strong style={{ fontSize: 16 }}>{itp.title}</strong>
                       <div style={muted}>{projectName(itp.project_key)}{itp.doc_number ? ` · ${itp.doc_number}` : ""}{itp.revision ? ` · Rev ${itp.revision}` : ""}{itp.created_by_name ? ` · added by ${itp.created_by_name}` : ""}</div>
                     </div>
-                    <ImsButton variant="secondary" onClick={() => void removeItp(itp)} disabled={!canEdit}>Delete</ImsButton>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {"superseded_at" in itp ? <ImsButton variant="secondary" onClick={() => void startRevision(itp)} disabled={!canCreate}>Upload new revision</ImsButton> : null}
+                      <ImsButton variant="secondary" onClick={() => void removeItp(itp)} disabled={!canEdit}>Delete</ImsButton>
+                    </div>
                   </div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
                     {runs.filter((item) => item.itp_id === itp.id).map((item) => <ImsButton key={item.id} variant="secondary" onClick={() => setRunId(item.id)}>{item.label}</ImsButton>)}
                   </div>
+                  {earlierRevisions(itp).length ? (
+                    <details style={{ marginTop: 10 }}>
+                      <summary style={{ cursor: "pointer", fontWeight: 700, color: imsColours.brand }}>Earlier revisions ({earlierRevisions(itp).length})</summary>
+                      <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+                        {earlierRevisions(itp).map((old) => (
+                          <div key={old.id} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", ...muted }}>
+                            <span>{old.revision ? `Rev ${old.revision}` : old.title} (superseded)</span>
+                            {runs.filter((item) => item.itp_id === old.id).map((item) => <ImsButton key={item.id} variant="secondary" onClick={() => setRunId(item.id)}>{item.label}</ImsButton>)}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -254,6 +302,7 @@ function RunStepRow({ step, showStage, people, canEdit, onAssign }: { step: RunS
 }
 
 function NewItp({
+  previous,
   projects,
   people,
   startProject,
@@ -262,6 +311,7 @@ function NewItp({
   onCancel,
   onCreated,
 }: {
+  previous: Previous | null;
   projects: Array<{ key: string; name: string }>;
   people: string[];
   startProject: string;
@@ -270,7 +320,7 @@ function NewItp({
   onCancel: () => void;
   onCreated: (projectKey: string | null) => void | Promise<void>;
 }) {
-  const [project, setProject] = useState(startProject);
+  const [project, setProject] = useState(previous ? previous.itp.project_key || INTERNAL : startProject);
   const [file, setFile] = useState<File | null>(null);
   const [read, setRead] = useState<ItpReadResult | null>(null);
   const [reading, setReading] = useState(false);
@@ -292,6 +342,13 @@ function NewItp({
   const roles = useMemo(() => [...new Set(steps.map((step) => step.role).filter(Boolean))], [steps]);
   const ownCodes = useMemo(() => [...new Set(steps.map((step) => step.codes[ownParty] || "").filter(Boolean))], [steps, ownParty]);
   const reconfirmCount = steps.filter(needsReconfirm).length;
+  const changes = useMemo(() => {
+    if (!previous || !read) return null;
+    return compareRevisions(
+      previous.steps.map((step) => ({ number: step.step_number || "", activity: step.activity, acceptance: step.acceptance || "", code: step.party_codes?.[previous.itp.own_party || ""] || "" })),
+      steps.map((step) => ({ number: step.number, activity: step.activity, acceptance: step.acceptance, code: step.codes[ownParty] || "" })),
+    );
+  }, [previous, read, steps, ownParty]);
 
   async function choose(next: File) {
     setFile(next);
@@ -303,14 +360,16 @@ function NewItp({
       if (!result.steps.length) throw new Error("No numbered activities with control codes were found. The ITP needs activity numbers such as 1.1 and at least one party column of codes such as H, W or R.");
       const base = next.name.replace(/\.[^.]+$/, "");
       setRead(result);
-      setTitle(base);
-      setDocNumber(/^[A-Z0-9]+(-[A-Z0-9]+){2,}/i.exec(base)?.[0] || "");
+      setTitle(previous ? previous.itp.title : base);
+      setDocNumber(previous?.itp.doc_number || /^[A-Z0-9]+(-[A-Z0-9]+){2,}/i.exec(base)?.[0] || "");
       setRevision(/\bRev\.?\s*([0-9A-Z.]+)/i.exec(base)?.[1] || "");
-      setOwnParty(guessOwnParty(result.parties) || result.parties[0] || "");
-      setKinds(Object.fromEntries(result.codes.map((code) => [code, guessPointKind(code)])));
+      setOwnParty((previous?.itp.own_party && result.parties.includes(previous.itp.own_party) ? previous.itp.own_party : "") || guessOwnParty(result.parties) || result.parties[0] || "");
+      // Codes keep the meaning confirmed last time; new ones are guessed.
+      setKinds(Object.fromEntries(result.codes.map((code) => [code, previous?.itp.code_kinds?.[code] || guessPointKind(code)])));
       setExcluded(new Set());
       setEdits({});
-      setAssignees({});
+      setAssignees(Object.fromEntries((previous?.steps || []).filter((step) => step.role && step.assigned_to).map((step) => [step.role as string, step.assigned_to as string])));
+      if (previous?.runLabels.length) setRunLabels(previous.runLabels);
       onMessage(`${result.steps.length} steps read. Check them below, then create the checklists.`);
     } catch (error) {
       onMessage(error instanceof Error ? error.message : "The file could not be read.");
@@ -321,7 +380,7 @@ function NewItp({
 
   async function create() {
     if (!canCreate || !file || !read) return;
-    if (!project) return onMessage("Choose the project, or Enshore internal (no project).");
+    if (!project) return onMessage("Choose the project.");
     if (!title.trim()) return onMessage("Give the ITP a title.");
     if (!ownParty) return onMessage("Choose which column is Enshore's.");
     if (!steps.length) return onMessage("Keep at least one step.");
@@ -342,7 +401,7 @@ function NewItp({
 
       const { data: itp, error: itpError } = await supabase
         .from("internal_itps")
-        .insert({ project_key: projectKey, title: title.trim(), doc_number: docNumber.trim() || null, revision: revision.trim() || null, file_name: file.name, file_path: path, own_party: ownParty, parties: read.parties, code_kinds: kinds, created_by_email: email || null, created_by_name: (me?.name as string | undefined) || email || null })
+        .insert({ project_key: projectKey, title: title.trim(), doc_number: docNumber.trim() || null, revision: revision.trim() || null, file_name: file.name, file_path: path, own_party: ownParty, parties: read.parties, code_kinds: kinds, created_by_email: email || null, created_by_name: (me?.name as string | undefined) || email || null, ...(previous ? { supersedes_id: previous.itp.id } : {}) })
         .select("id")
         .single();
       if (itpError || !itp) throw new Error(itpError?.message || "The ITP could not be saved.");
@@ -351,9 +410,17 @@ function NewItp({
       for (const [runIndex, runLabel] of labels.entries()) {
         const { data: newRun, error: runError } = await supabase.from("internal_itp_runs").insert({ itp_id: itpId, label: runLabel, position: runIndex + 1 }).select("id").single();
         if (runError || !newRun) throw new Error(runError?.message || "A checklist could not be saved.");
-        const rows = buildRunSteps({ steps, ownParty, kinds, assignees, runIndex }).map((row) => ({ ...row, run_id: newRun.id }));
+        const rows = buildRunSteps({ steps, ownParty, kinds, assignees, runIndex }).map((row) => {
+          // A name set on a particular step last time stays with that step.
+          const before = previous?.steps.find((step) => step.step_number === row.step_number);
+          return { ...row, assigned_to: before?.assigned_to || row.assigned_to, run_id: newRun.id };
+        });
         const { error: stepError } = await supabase.from("internal_itp_run_steps").insert(rows);
         if (stepError) throw new Error(stepError.message);
+      }
+      if (previous) {
+        const { error: supersedeError } = await supabase.from("internal_itps").update({ superseded_at: new Date().toISOString() }).eq("id", previous.itp.id);
+        if (supersedeError) throw new Error(supersedeError.message);
       }
       onMessage(`${title.trim()} created with ${labels.length} checklist${labels.length === 1 ? "" : "s"} of ${steps.length} steps.`);
       await onCreated(projectKey);
@@ -368,14 +435,13 @@ function NewItp({
   }
 
   return (
-    <ImsPanel title="Upload an ITP" subtitle="Word or Excel. Nothing is saved until you press Create, after checking what was read.">
+    <ImsPanel title={previous ? `New revision of ${previous.itp.title}` : "Upload an ITP"} subtitle={previous ? "The current revision is kept, with its checklists, under Earlier revisions." : "Word or Excel. Nothing is saved until you press Create, after checking what was read."}>
       <div style={grid}>
         <label style={label}>
           Project
-          <select style={imsInputStyle} value={project} onChange={(event) => setProject(event.target.value)}>
+          <select style={imsInputStyle} value={project} disabled={Boolean(previous)} onChange={(event) => setProject(event.target.value)}>
             <option value="">Choose...</option>
             {projects.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}
-            <option value={INTERNAL}>Enshore internal (no project)</option>
           </select>
         </label>
         <label style={label}>
@@ -397,6 +463,17 @@ function NewItp({
               </select>
             </label>
           </div>
+
+          {changes && previous ? (
+            <div style={{ background: "#EEF7F8", borderRadius: 10, padding: "10px 12px", fontSize: 14 }}>
+              <strong>Compared with {previous.itp.revision ? `Rev ${previous.itp.revision}` : "the current revision"}:</strong>{" "}
+              {changes.changed.length} changed, {changes.added.length} added, {changes.removed.length} removed, {changes.unchanged} the same.
+              {changes.changed.length ? <div style={muted}>Changed: {changes.changed.join(", ")}</div> : null}
+              {changes.added.length ? <div style={muted}>Added: {changes.added.join(", ")}</div> : null}
+              {changes.removed.length ? <div style={muted}>Removed: {changes.removed.join(", ")}</div> : null}
+              {revision.trim() && revision.trim() === (previous.itp.revision || "") ? <div style={{ color: "#8A5A00", fontWeight: 700 }}>The revision number is the same as the current one.</div> : null}
+            </div>
+          ) : null}
 
           <div>
             <h3 style={{ margin: "0 0 8px", fontSize: 15 }}>What Enshore&apos;s codes mean</h3>

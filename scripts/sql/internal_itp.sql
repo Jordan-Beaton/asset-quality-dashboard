@@ -66,3 +66,8 @@ begin
     execute format('create policy %I on public.%I for delete to authenticated using (true)', t || '_delete', t);
   end loop;
 end $$;
+
+-- Revisions: a new upload supersedes the previous one, which is kept with its checklists. Safe to run again on an existing setup.
+alter table public.internal_itps
+add column if not exists supersedes_id uuid references public.internal_itps(id) on delete set null,
+add column if not exists superseded_at timestamptz;

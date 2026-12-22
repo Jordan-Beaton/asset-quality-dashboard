@@ -1,4 +1,4 @@
-import { buildRunSteps, guessOwnParty, guessPointKind, readItpTables, tableFromSheet, tablesFromHtml } from "../../src/lib/internalItp";
+import { buildRunSteps, compareRevisions, guessOwnParty, guessPointKind, readItpTables, tableFromSheet, tablesFromHtml } from "../../src/lib/internalItp";
 import { check, ok, section } from "./harness";
 
 // A cut-down Enshore-style Word table: a two-row header with the parties side by side, and who/how often in one cell.
@@ -51,3 +51,8 @@ check("a confirmed code meaning overrides the guess", second.map((s) => s.point_
 check("nothing is a re-confirm on the first run", first.some((s) => s.reconfirm), false);
 check("later runs re-confirm only the steps the plan says", second.map((s) => s.reconfirm), [false, true, false]);
 ok("assignees are applied by role", second.every((s) => s.assigned_to === "Jordan Beaton"));
+
+section("Internal ITP: revisions");
+const was = [{ number: "1.1", activity: "Lay plan", acceptance: "Approved", code: "HP" }, { number: "1.2", activity: "Calibrate", acceptance: "In date", code: "RP" }, { number: "1.3", activity: "Trial", acceptance: "Passed", code: "WP" }];
+const now = [{ number: "1.1", activity: " lay  plan ", acceptance: "Approved", code: "HP" }, { number: "1.2", activity: "Calibrate", acceptance: "In date", code: "HP" }, { number: "1.4", activity: "New check", acceptance: "OK", code: "WP" }];
+check("added, removed and changed steps are told apart, ignoring spacing and case", compareRevisions(was, now), { added: ["1.4"], removed: ["1.3"], changed: ["1.2"], unchanged: 1 });

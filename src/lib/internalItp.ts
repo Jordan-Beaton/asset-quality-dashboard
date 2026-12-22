@@ -311,3 +311,26 @@ export function buildRunSteps(input: {
     reconfirm: input.runIndex > 0 && needsReconfirm(step),
   }));
 }
+
+// ---------- Revisions ----------
+
+export type ComparableStep = { number: string; activity: string; acceptance: string; code: string };
+
+export type ItpRevisionChanges = { added: string[]; removed: string[]; changed: string[]; unchanged: number };
+
+const sameText = (a: string, b: string) => flat(a).toLowerCase() === flat(b).toLowerCase();
+
+// What a new revision does to the steps, matched by activity number: wording, acceptance or Enshore's code count as a change.
+export function compareRevisions(before: ComparableStep[], after: ComparableStep[]): ItpRevisionChanges {
+  const old = new Map(before.map((step) => [step.number, step]));
+  const result: ItpRevisionChanges = { added: [], removed: [], changed: [], unchanged: 0 };
+  for (const step of after) {
+    const previous = old.get(step.number);
+    if (!previous) result.added.push(step.number);
+    else if (!sameText(previous.activity, step.activity) || !sameText(previous.acceptance, step.acceptance) || !sameText(previous.code, step.code)) result.changed.push(step.number);
+    else result.unchanged += 1;
+    old.delete(step.number);
+  }
+  result.removed = [...old.keys()];
+  return result;
+}
