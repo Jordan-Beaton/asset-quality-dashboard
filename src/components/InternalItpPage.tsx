@@ -31,7 +31,8 @@ const INTERNAL = "internal";
 type Itp = { id: string; project_key: string | null; title: string; doc_number: string | null; revision: string | null; file_name: string | null; file_path: string | null; own_party: string | null; created_by_name: string | null; created_at: string; code_kinds?: Record<string, ItpPointKind> | null; supersedes_id?: string | null; superseded_at?: string | null };
 type Previous = { itp: Itp; runLabels: string[]; steps: RunStep[] };
 type Run = { id: string; itp_id: string; label: string; position: number };
-type RunStep = { id: string; run_id: string; position: number; stage: string | null; step_number: string | null; activity: string; acceptance: string | null; record_required: string | null; timing: string | null; role: string | null; party_codes: Record<string, string> | null; point_kind: ItpPointKind; assigned_to: string | null; reconfirm: boolean; state: string };
+type RunStep = { id: string; run_id: string; position: number; stage: string | null; step_number: string | null; activity: string; acceptance: string | null; record_required: string | null; timing: string | null; role: string | null; party_codes: Record<string, string> | null; point_kind: ItpPointKind; assigned_to: string | null; reconfirm: boolean; state: string; signed_by_name?: string | null; signed_at?: string | null; sign_note?: string | null; no_evidence?: boolean | null; past_hold?: boolean | null };
+type StepFile = { id: string; step_id: string; file_name: string; file_path: string };
 
 const kindStyle: Record<ItpPointKind, CSSProperties> = {
   hold: { background: "#FDE3DF", color: "#B3200F" },
@@ -86,6 +87,9 @@ export function InternalItpPage() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [steps, setSteps] = useState<RunStep[]>([]);
   const [people, setPeople] = useState<string[]>([]);
+  const [stepFiles, setStepFiles] = useState<StepFile[]>([]);
+  // False until scripts/sql/internal_itp_signoff.sql has been run.
+  const [signOffReady, setSignOffReady] = useState(false);
   const [ready, setReady] = useState<boolean | null>(null);
   const [message, setMessage] = useState("Loading internal ITPs...");
 
@@ -118,6 +122,10 @@ export function InternalItpPage() {
     const { data, error } = await supabase.from("internal_itp_run_steps").select("*").eq("run_id", id).order("position", { ascending: true });
     if (error) return setMessage(`Steps could not be loaded: ${error.message}`);
     setSteps((data || []) as RunStep[]);
+    const ids = (data || []).map((row) => row.id as string);
+    const files = ids.length ? await supabase.from("internal_itp_step_files").select("id,step_id,file_name,file_path").in("step_id", ids) : { data: [], error: null };
+    setSignOffReady(!files.error);
+    setStepFiles(files.error ? [] : ((files.data || []) as StepFile[]));
   }, []);
 
   useEffect(() => {
@@ -162,7 +170,11 @@ export function InternalItpPage() {
 
   async function removeItp(itp: Itp) {
     if (!canEdit) return;
-    if (!window.confirm(`Delete "${itp.title}" and all of its checklists? This cannot be undone.`)) return;
+    const runIds = runs.filter((item) => item.itp_id === itp.id).map((item) => item.id);
+    const signedCount = runIds.length ? (await supabase.from("internal_itp_run_steps").select("id", { count: "exact", head: true }).in("run_id", runIds).neq("state", "Not started")).count || 0 : 0;
+    // Signed records are evidence, so only an Admin can remove an ITP once anything on it has been signed.
+    if (signedCount && !permissions.isAdmin) return setMessage(`${itp.title} has ${signedCount} signed step${signedCount === 1 ? "" : "s"}. Only an Admin can delete it. Upload a new revision instead if the plan has changed.`);
+    if (!window.confirm(`Delete "${itp.title}" and all of its checklists${signedCount ? `, including ${signedCount} signed step${signedCount === 1 ? "" : "s"}` : ""}? This cannot be undone.`)) return;
     const { error } = await supabase.from("internal_itps").delete().eq("id", itp.id);
     if (error) return setMessage(`Delete failed: ${error.message}`);
     if (itp.file_path) await supabase.storage.from(BUCKET).remove([itp.file_path]);
@@ -189,16 +201,24 @@ export function InternalItpPage() {
             <ImsButton variant="secondary" onClick={() => setRunId("")}>Back to all ITPs</ImsButton>
             {runItp.file_path ? <ImsButton variant="secondary" onClick={() => void openFile(runItp.file_path!)}>Open the uploaded ITP</ImsButton> : null}
           </div>
-          <p style={muted}>Sign-off with evidence on a phone is the next part. For now you can check the steps and put names against them.</p>
+          {signOffReady ? (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+              <ImsButton onClick={() => window.location.assign(`/projects/internal-itp/sign?run=${run.id}`)}>Sign off (phone screen)</ImsButton>
+              <ImsButton variant="secondary" onClick={() => { void navigator.clipboard?.writeText(`${window.location.origin}/projects/internal-itp/sign?run=${run.id}`); setMessage("Sign-off link copied. Send it to the people on this checklist."); }}>Copy sign-off link</ImsButton>
+              <span style={muted}>{steps.filter((step) => step.state === "Passed" || step.state === "N/A").length} of {steps.length} signed off{steps.some((step) => step.state === "Problem") ? `, ${steps.filter((step) => step.state === "Problem").length} with a problem` : ""}.</span>
+            </div>
+          ) : (
+            <p style={muted}>To switch on sign-off, run scripts/sql/internal_itp_signoff.sql in Supabase. Steps and names can be set now.</p>
+          )}
           <datalist id="itp-people">{people.map((person) => <option key={person} value={person} />)}</datalist>
           <div style={{ overflowX: "auto" }}>
             <table style={imsTableStyle}>
               <thead>
-                <tr>{["No.", "Activity and acceptance", "Point", "Record needed", "Assigned to"].map((heading) => <th key={heading} style={imsTableHeadStyle}>{heading}</th>)}</tr>
+                <tr>{["No.", "Activity and acceptance", "Point", "Record needed", "Assigned to", "Sign-off"].map((heading) => <th key={heading} style={imsTableHeadStyle}>{heading}</th>)}</tr>
               </thead>
               <tbody>
                 {steps.map((step, index) => (
-                  <RunStepRow key={step.id} step={step} showStage={index === 0 || steps[index - 1].stage !== step.stage} people={people} canEdit={canEdit} onAssign={assign} />
+                  <RunStepRow key={step.id} step={step} showStage={index === 0 || steps[index - 1].stage !== step.stage} people={people} canEdit={canEdit} onAssign={assign} files={stepFiles.filter((file) => file.step_id === step.id)} onOpenFile={openFile} />
                 ))}
               </tbody>
             </table>
@@ -274,11 +294,11 @@ export function InternalItpPage() {
   );
 }
 
-function RunStepRow({ step, showStage, people, canEdit, onAssign }: { step: RunStep; showStage: boolean; people: string[]; canEdit: boolean; onAssign: (step: RunStep, name: string) => void }) {
+function RunStepRow({ step, showStage, people, canEdit, onAssign, files, onOpenFile }: { step: RunStep; showStage: boolean; people: string[]; canEdit: boolean; onAssign: (step: RunStep, name: string) => void; files: StepFile[]; onOpenFile: (path: string) => void }) {
   return (
     <>
       {showStage && step.stage ? (
-        <tr><td colSpan={5} style={{ ...imsTableCellStyle, fontWeight: 800, background: "#ECECE7" }}>{step.stage}</td></tr>
+        <tr><td colSpan={6} style={{ ...imsTableCellStyle, fontWeight: 800, background: "#ECECE7" }}>{step.stage}</td></tr>
       ) : null}
       <tr>
         <td style={{ ...imsTableCellStyle, fontWeight: 800, whiteSpace: "nowrap" }}>{step.step_number}</td>
@@ -295,6 +315,18 @@ function RunStepRow({ step, showStage, people, canEdit, onAssign }: { step: RunS
             {step.assigned_to && !people.includes(step.assigned_to) ? <option value={step.assigned_to}>{step.assigned_to}</option> : null}
             {people.map((person) => <option key={person} value={person}>{person}</option>)}
           </select>
+        </td>
+        <td style={{ ...imsTableCellStyle, minWidth: 180 }}>
+          {step.state === "Not started" ? <span style={muted}>Not signed</span> : (
+            <>
+              <strong style={{ color: step.state === "Problem" ? "#B3200F" : step.state === "Passed" ? "#1E6B3A" : "#53565A" }}>{step.state}</strong>
+              <div style={muted}>{step.signed_by_name}{step.signed_at ? `, ${new Date(step.signed_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}` : ""}</div>
+              {step.sign_note ? <div style={muted}>{step.sign_note}</div> : null}
+              {step.no_evidence ? <div style={{ ...muted, color: "#8A5A00", fontWeight: 700 }}>No evidence</div> : null}
+              {step.past_hold ? <div style={{ ...muted, color: "#B3200F", fontWeight: 700 }}>Signed past a hold</div> : null}
+            </>
+          )}
+          {files.map((file) => <div key={file.id}><button type="button" onClick={() => onOpenFile(file.file_path)} style={{ background: "none", border: "none", padding: 0, color: imsColours.brand, fontWeight: 700, cursor: "pointer", fontSize: 13 }}>{file.file_name}</button></div>)}
         </td>
       </tr>
     </>
@@ -468,6 +500,7 @@ function NewItp({
             <div style={{ background: "#EEF7F8", borderRadius: 10, padding: "10px 12px", fontSize: 14 }}>
               <strong>Compared with {previous.itp.revision ? `Rev ${previous.itp.revision}` : "the current revision"}:</strong>{" "}
               {changes.changed.length} changed, {changes.added.length} added, {changes.removed.length} removed, {changes.unchanged} the same.
+              {previous.steps.some((step) => step.state !== "Not started") ? <div style={{ color: "#8A5A00", fontWeight: 700 }}>Sign-offs already made stay on the current revision. The new revision starts unsigned.</div> : null}
               {changes.changed.length ? <div style={muted}>Changed: {changes.changed.join(", ")}</div> : null}
               {changes.added.length ? <div style={muted}>Added: {changes.added.join(", ")}</div> : null}
               {changes.removed.length ? <div style={muted}>Removed: {changes.removed.join(", ")}</div> : null}

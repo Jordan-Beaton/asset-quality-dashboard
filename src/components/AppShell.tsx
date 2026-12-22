@@ -778,11 +778,13 @@ export default function AppShell({ children }: AppShellProps) {
   const isPublicObservationPage = pathname === "/observe";
   const isPublicItpSignOffPage = pathname === "/projects/itp-sign-off-action";
   const isPublicAinmSignOffPage = pathname === "/hse/ainm/signoff-action";
+  // The ITP phone sign-off screen needs a sign-in but no side rail, so it fits a phone and can open with no signal.
+  const isItpFieldPage = pathname === "/projects/internal-itp/sign";
   const isPublicInvitePage = pathname === "/invite";
   const isPublicSpeakUpPage = pathname === "/speak-up";
   // The bulk review link page is a sign-in-only confirmation page like the sign-off pages: no side rail, and the API checks who is allowed.
   const isBulkReviewPage = pathname === "/documents/bulk-review";
-  const isPublicStandalonePage = isPublicObservationPage || isPublicSpeakUpPage || isPublicItpSignOffPage || isPublicAinmSignOffPage || isPublicInvitePage || isBulkReviewPage;
+  const isPublicStandalonePage = isPublicObservationPage || isPublicSpeakUpPage || isPublicItpSignOffPage || isPublicAinmSignOffPage || isPublicInvitePage || isBulkReviewPage || isItpFieldPage;
   const isHomePage = pathname === "/home";
   const isFieldToolsPage = pathname === "/field-tools";
   const isAssetModule = pathname.startsWith("/assets");
