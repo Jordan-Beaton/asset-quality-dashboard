@@ -133,6 +133,7 @@ function buildProjectNavItems(projects: Array<{ key: string; name: string }>): N
     { href: "/projects", label: "Projects", icon: "dashboard" },
     ...projects.map((project) => ({ href: `/projects/${project.key}`, label: project.name, icon: "assets" as const })),
     { href: "/inspections", label: "Overall Inspections", icon: "inspection" },
+    { href: "/projects/internal-itp", label: "Internal ITP", icon: "inspection" },
     { href: "/guides?guide=review-points", label: "Process Guides", icon: "lessons" },
   ];
 }

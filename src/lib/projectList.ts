@@ -17,7 +17,7 @@ export const FALLBACK_PROJECTS: RegistryProject[] = [
 ];
 
 // Keys that would collide with fixed addresses under /projects.
-export const RESERVED_PROJECT_KEYS = new Set(["itp-sign-off-action", "inspections", "new", "create", "api"]);
+export const RESERVED_PROJECT_KEYS = new Set(["itp-sign-off-action", "internal-itp", "inspections", "new", "create", "api"]);
 
 export function slugifyProjectName(name: string) {
   return name

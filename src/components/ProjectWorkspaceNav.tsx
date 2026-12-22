@@ -6,7 +6,7 @@ import { imsActiveTabButtonStyle, imsTabButtonStyle, imsTabListStyle } from "./i
 import { getProject } from "../lib/projectRegistry";
 import { useProjectRegistry } from "../lib/useProjectRegistry";
 
-export type ProjectTab = "dashboard" | "itp" | "noi" | "noi-creator" | "review-points" | "inspection-records" | "reports" | "itp-sign-off" | "moc";
+export type ProjectTab = "dashboard" | "itp" | "noi" | "noi-creator" | "review-points" | "inspection-records" | "reports" | "itp-sign-off" | "internal-itp" | "moc";
 
 const TAB_LABELS: Record<ProjectTab, string> = {
   dashboard: "Dashboard",
@@ -17,12 +17,14 @@ const TAB_LABELS: Record<ProjectTab, string> = {
   "inspection-records": "Inspection Records",
   reports: "Project Reports",
   "itp-sign-off": "ITP Sign-Off",
+  "internal-itp": "Internal ITP",
   moc: "MOC",
 };
 
 function tabHref(projectKey: string, tab: ProjectTab): string {
   if (tab === "dashboard") return `/projects/${projectKey}`;
   if (tab === "moc") return `/moc?project=${projectKey}`;
+  if (tab === "internal-itp") return `/projects/internal-itp?project=${projectKey}`;
   if (tab === "noi-creator") return `/projects/${projectKey}/noi/create`;
   return `/projects/${projectKey}/${tab}`;
 }
