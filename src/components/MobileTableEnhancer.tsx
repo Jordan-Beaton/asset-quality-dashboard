@@ -110,7 +110,8 @@ export function MobileTableEnhancer({ routeKey }: { routeKey: string }) {
       scheduled = false;
       const tables = document.querySelectorAll<HTMLTableElement>(".ims-page-container table");
       tables.forEach((table) => {
-        table.classList.add("ims-data-table");
+        // A table marked ims-full-cells shows everything in each cell, so it is not treated as a one-line-per-row register.
+        if (!table.classList.contains("ims-full-cells")) table.classList.add("ims-data-table");
         const wrapper = table.parentElement;
         if (wrapper && !wrapper.matches("td, th")) {
           wrapper.classList.add("ims-register-table-wrap");

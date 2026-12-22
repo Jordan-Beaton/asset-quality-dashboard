@@ -712,6 +712,14 @@ textarea {
   font-size: 12px !important;
 }
 
+/* Tables whose cells hold several lines on purpose (the internal ITP checklist): wrap, and show all of each cell. */
+.ims-page-container table.ims-full-cells tbody td {
+  overflow: visible !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  vertical-align: top !important;
+}
+
 /* Observation-style registers are summary views. Keep one primary display
  * element per cell; secondary metadata belongs in the opened detail panel.
  * This prevents filenames, descriptions and duplicate due/status notes from

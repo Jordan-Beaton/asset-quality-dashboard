@@ -217,7 +217,7 @@ export function InternalItpPage() {
           )}
           <datalist id="itp-people">{people.map((person) => <option key={person} value={person} />)}</datalist>
           <div style={{ overflowX: "auto" }}>
-            <table style={fitTable}>
+            <table className="ims-full-cells" style={fitTable}>
               <colgroup><col style={{ width: "12%" }} /><col style={{ width: "46%" }} /><col style={{ width: "21%" }} /><col style={{ width: "21%" }} /></colgroup>
               <thead>
                 <tr>{["Step", "Activity", "Assigned to", "Sign-off"].map((heading) => <th key={heading} style={fitHead}>{heading}</th>)}</tr>
@@ -570,7 +570,7 @@ function NewItp({
             <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>Steps read ({steps.length} of {read.steps.length})</h3>
             <p style={{ ...muted, margin: "0 0 8px" }}>Untick anything that should not be on the checklist, and correct wording where the reader got it wrong.</p>
             <div style={{ overflowX: "auto", maxHeight: 520, overflowY: "auto" }}>
-              <table style={fitTable}>
+              <table className="ims-full-cells" style={fitTable}>
                 <colgroup><col style={{ width: "8%" }} /><col style={{ width: "10%" }} /><col style={{ width: "66%" }} /><col style={{ width: "16%" }} /></colgroup>
                 <thead>
                   <tr>{["Keep", "No.", "Activity and acceptance", "Point"].map((heading) => <th key={heading} style={fitHead}>{heading}</th>)}</tr>
