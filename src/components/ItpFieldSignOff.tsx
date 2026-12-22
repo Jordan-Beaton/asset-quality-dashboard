@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 import { supabase } from "../lib/supabase";
 import { compressImageForUpload } from "../lib/imageCompress";
 import { applyQueued, nextOpenStep, openHoldsBefore, stepsFor, type SignAction, type SignableStep } from "../lib/itpSignOff";
-import { queueSignOff, queuedSignOffs, sendQueuedSignOffs, type QueueEntry } from "../lib/itpOfflineQueue";
+import { queueSignOff, queuedSignOffs, sendQueuedSignOffs, sendSignOff, type QueueEntry } from "../lib/itpOfflineQueue";
 
 type Step = SignableStep & { stage: string | null; activity: string; method: string | null; acceptance: string | null; record_required: string | null; role: string | null; party_codes: Record<string, string> | null; reconfirm: boolean };
 type Saved = { title: string; runLabel: string; steps: Step[]; me: { name: string; email: string } };
@@ -100,8 +100,10 @@ export function ItpFieldSignOff() {
   );
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("run") || "";
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("run") || "";
     setRunId(id);
+    setCurrent(params.get("step") || "");
     setOnline(navigator.onLine);
     if (!id) {
       setProblem("No checklist chosen. Open this screen from the Internal ITP page.");
@@ -164,23 +166,36 @@ export function ItpFieldSignOff() {
       const attached = await Promise.all(
         files.map(async (file) => {
           const small = await compressImageForUpload(file);
-          return { id: newId(), name: small.name, type: small.type, blob: small as Blob };
+          return { id: newId(), name: small.name, type: small.type, data: await small.arrayBuffer() };
         }),
       );
       const entry: QueueEntry = { id: newId(), stepId: step.id, runId, action, note: text.trim(), byName: saved.me.name, byEmail: saved.me.email, at: new Date().toISOString(), noEvidence, pastHold, files: attached };
-      await queueSignOff(entry);
-      setQueue(await queuedSignOffs());
+      let stored = true;
+      try {
+        await queueSignOff(entry);
+        setQueue(await queuedSignOffs());
+      } catch (storageProblem) {
+        // The phone will not keep it. With signal, send it straight away instead of losing it.
+        if (!navigator.onLine) throw storageProblem;
+        stored = false;
+        await sendSignOff(entry);
+        await load(runId);
+      }
       const word = action === "Passed" ? "signed" : action === "Reopened" ? "reopened" : action === "N/A" ? "marked N/A" : "recorded as a problem";
       setFlash(`Step ${step.step_number} ${word}${navigator.onLine ? "." : ", saved on this phone. It will send when there is signal."}`);
       const next = action === "Passed" || action === "N/A" ? nextOpenStep(list, step) : null;
       openStep(next?.id || "");
-      if (navigator.onLine) void sync(runId);
+      if (stored && navigator.onLine) void sync(runId);
+      if (!stored) setFlash(`Step ${step.step_number} ${word} and sent. This phone would not keep a copy, so do not sign with no signal on it.`);
     } catch (error) {
       setFlash(`Not saved: ${(error as Error)?.message || "this phone would not store it"}. Keep this screen open and try again.`);
     } finally {
       setBusy(false);
     }
   }
+
+  // A laptop has no camera button worth the name, so the wording follows the device.
+  const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
   return (
     <main style={page}>
@@ -264,7 +279,7 @@ export function ItpFieldSignOff() {
                   </div>
                 ))}
                 <label style={{ ...secondary, borderStyle: "dashed", textAlign: "center", boxSizing: "border-box", display: "block" }}>
-                  {files.length ? "+ Another photo" : "Take photo"}
+                  {files.length ? "+ Another photo" : touch ? "Take photo" : "Add photo"}
                   <input type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={(event) => { const picked = Array.from(event.target.files || []); setFiles((all) => [...all, ...picked]); event.target.value = ""; }} />
                 </label>
                 <label style={{ ...link, display: "block", textAlign: "center" }}>

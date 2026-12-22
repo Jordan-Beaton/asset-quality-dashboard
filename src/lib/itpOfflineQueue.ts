@@ -4,7 +4,8 @@ import { supabase } from "./supabase";
 import { safeEvidenceName } from "./observationEdits";
 import { stepFieldsFor, type QueuedSignOff } from "./itpSignOff";
 
-export type QueuedFile = { id: string; name: string; type: string; blob: Blob };
+// Photos are kept as plain bytes: some phones (iPhones especially) refuse to store a picture or file object.
+export type QueuedFile = { id: string; name: string; type: string; data: ArrayBuffer };
 export type QueueEntry = QueuedSignOff & { files: QueuedFile[] };
 
 const DB = "ims-itp";
@@ -28,9 +29,10 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
       db.close();
       resolve(request.result);
     };
-    transaction.onerror = transaction.onabort = () => {
+    // The reason is on the request while the error is still travelling up; the transaction only has it once aborted.
+    transaction.onabort = () => {
       db.close();
-      reject(transaction.error);
+      reject(new Error(request.error?.message || transaction.error?.message || request.error?.name || transaction.error?.name || "the phone's storage refused it"));
     };
   });
 }
@@ -41,12 +43,14 @@ const remove = (id: string) => run("readwrite", (store) => store.delete(id));
 
 const alreadyThere = (error: { code?: string; message?: string } | null) => Boolean(error && (error.code === "23505" || /already exists|duplicate/i.test(error.message || "")));
 
-async function send(entry: QueueEntry) {
+// Also used on its own when the phone will not store a sign-off but there is signal.
+export async function sendSignOff(entry: QueueEntry) {
   for (const file of entry.files) {
     const path = `internal-itp/evidence/${entry.stepId}/${file.id}-${safeEvidenceName(file.name)}`;
-    const upload = await supabase.storage.from("project-documents").upload(path, file.blob, { upsert: false, contentType: file.type || undefined });
+    const blob = new Blob([file.data], { type: file.type || "application/octet-stream" });
+    const upload = await supabase.storage.from("project-documents").upload(path, blob, { upsert: false, contentType: file.type || undefined });
     if (upload.error && !alreadyThere(upload.error)) throw upload.error;
-    const { error } = await supabase.from("internal_itp_step_files").insert({ id: file.id, step_id: entry.stepId, file_name: file.name, file_path: path, file_size: file.blob.size, content_type: file.type || null, uploaded_by: entry.byName });
+    const { error } = await supabase.from("internal_itp_step_files").insert({ id: file.id, step_id: entry.stepId, file_name: file.name, file_path: path, file_size: blob.size, content_type: file.type || null, uploaded_by: entry.byName });
     if (error && !alreadyThere(error)) throw error;
   }
   const { error: eventError } = await supabase.from("internal_itp_step_events").insert({ id: entry.id, step_id: entry.stepId, action: entry.action, note: entry.note || null, by_name: entry.byName, by_email: entry.byEmail, happened_at: entry.at, no_evidence: entry.noEvidence, past_hold: entry.pastHold });
@@ -67,7 +71,7 @@ export function sendQueuedSignOffs() {
     for (const entry of waiting) {
       if (!navigator.onLine) break;
       try {
-        await send(entry);
+        await sendSignOff(entry);
         await remove(entry.id);
         sent += 1;
       } catch (problem) {

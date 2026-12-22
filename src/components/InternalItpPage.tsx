@@ -48,6 +48,11 @@ const grid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto
 const label: CSSProperties = { display: "grid", gap: 5, fontSize: 12, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.06em", color: imsColours.muted };
 const muted: CSSProperties = { color: imsColours.muted, fontSize: 13 };
 
+// Both ITP tables share the screen's width instead of scrolling sideways.
+const fitTable: CSSProperties = { ...imsTableStyle, width: "100%", minWidth: 0, tableLayout: "fixed" };
+const fitHead: CSSProperties = { ...imsTableHeadStyle, whiteSpace: "normal" };
+const fitCell: CSSProperties = { ...imsTableCellStyle, whiteSpace: "normal", overflowWrap: "anywhere", verticalAlign: "top" };
+
 function Chip({ kind }: { kind: ItpPointKind }) {
   return <span style={{ ...kindStyle[kind], display: "inline-block", borderRadius: 999, padding: "2px 9px", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>{kindLabel(kind)}</span>;
 }
@@ -203,7 +208,7 @@ export function InternalItpPage() {
           </div>
           {signOffReady ? (
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-              <ImsButton onClick={() => window.location.assign(`/projects/internal-itp/sign?run=${run.id}`)}>Sign off (phone screen)</ImsButton>
+              <ImsButton onClick={() => window.location.assign(`/projects/internal-itp/sign?run=${run.id}`)}>Sign off</ImsButton>
               <ImsButton variant="secondary" onClick={() => { void navigator.clipboard?.writeText(`${window.location.origin}/projects/internal-itp/sign?run=${run.id}`); setMessage("Sign-off link copied. Send it to the people on this checklist."); }}>Copy sign-off link</ImsButton>
               <span style={muted}>{steps.filter((step) => step.state === "Passed" || step.state === "N/A").length} of {steps.length} signed off{steps.some((step) => step.state === "Problem") ? `, ${steps.filter((step) => step.state === "Problem").length} with a problem` : ""}.</span>
             </div>
@@ -212,13 +217,14 @@ export function InternalItpPage() {
           )}
           <datalist id="itp-people">{people.map((person) => <option key={person} value={person} />)}</datalist>
           <div style={{ overflowX: "auto" }}>
-            <table style={imsTableStyle}>
+            <table style={fitTable}>
+              <colgroup><col style={{ width: "12%" }} /><col style={{ width: "46%" }} /><col style={{ width: "21%" }} /><col style={{ width: "21%" }} /></colgroup>
               <thead>
-                <tr>{["No.", "Activity and acceptance", "Point", "Record needed", "Assigned to", "Sign-off"].map((heading) => <th key={heading} style={imsTableHeadStyle}>{heading}</th>)}</tr>
+                <tr>{["Step", "Activity", "Assigned to", "Sign-off"].map((heading) => <th key={heading} style={fitHead}>{heading}</th>)}</tr>
               </thead>
               <tbody>
                 {steps.map((step, index) => (
-                  <RunStepRow key={step.id} step={step} showStage={index === 0 || steps[index - 1].stage !== step.stage} people={people} canEdit={canEdit} onAssign={assign} files={stepFiles.filter((file) => file.step_id === step.id)} onOpenFile={openFile} />
+                  <RunStepRow key={step.id} step={step} showStage={index === 0 || steps[index - 1].stage !== step.stage} people={people} canEdit={canEdit} onAssign={assign} files={stepFiles.filter((file) => file.step_id === step.id)} onOpenFile={openFile} signHref={signOffReady ? `/projects/internal-itp/sign?run=${run.id}&step=${step.id}` : ""} />
                 ))}
               </tbody>
             </table>
@@ -294,30 +300,32 @@ export function InternalItpPage() {
   );
 }
 
-function RunStepRow({ step, showStage, people, canEdit, onAssign, files, onOpenFile }: { step: RunStep; showStage: boolean; people: string[]; canEdit: boolean; onAssign: (step: RunStep, name: string) => void; files: StepFile[]; onOpenFile: (path: string) => void }) {
+function RunStepRow({ step, showStage, people, canEdit, onAssign, files, onOpenFile, signHref }: { signHref: string; step: RunStep; showStage: boolean; people: string[]; canEdit: boolean; onAssign: (step: RunStep, name: string) => void; files: StepFile[]; onOpenFile: (path: string) => void }) {
   return (
     <>
       {showStage && step.stage ? (
-        <tr><td colSpan={6} style={{ ...imsTableCellStyle, fontWeight: 800, background: "#ECECE7" }}>{step.stage}</td></tr>
+        <tr><td colSpan={4} style={{ ...imsTableCellStyle, fontWeight: 800, background: "#ECECE7" }}>{step.stage}</td></tr>
       ) : null}
       <tr>
-        <td style={{ ...imsTableCellStyle, fontWeight: 800, whiteSpace: "nowrap" }}>{step.step_number}</td>
-        <td style={{ ...imsTableCellStyle, minWidth: 280 }}>
+        <td style={fitCell}>
+          <div style={{ fontWeight: 800, marginBottom: 4 }}>{step.step_number}</div>
+          <Chip kind={step.point_kind} />
+        </td>
+        <td style={fitCell}>
           <strong>{step.activity}</strong>
           {step.acceptance ? <div style={muted}>{step.acceptance}</div> : null}
+          {step.record_required ? <div style={{ ...muted, marginTop: 4 }}><strong>Record:</strong> {step.record_required}</div> : null}
           {step.reconfirm ? <div style={{ ...muted, color: imsColours.brand, fontWeight: 700 }}>Re-confirm of the first run</div> : null}
         </td>
-        <td style={imsTableCellStyle}><Chip kind={step.point_kind} /></td>
-        <td style={{ ...imsTableCellStyle, minWidth: 180 }}>{step.record_required || "-"}</td>
-        <td style={{ ...imsTableCellStyle, minWidth: 190 }}>
-          <select aria-label={`Person for step ${step.step_number}`} style={imsInputStyle} value={step.assigned_to || ""} disabled={!canEdit} onChange={(event) => onAssign(step, event.target.value)}>
+        <td style={fitCell}>
+          <select aria-label={`Person for step ${step.step_number}`} style={{ ...imsInputStyle, width: "100%", minWidth: 0 }} value={step.assigned_to || ""} disabled={!canEdit} onChange={(event) => onAssign(step, event.target.value)}>
             <option value="">{step.role ? `Unassigned (${step.role.slice(0, 40)})` : "Unassigned"}</option>
             {step.assigned_to && !people.includes(step.assigned_to) ? <option value={step.assigned_to}>{step.assigned_to}</option> : null}
             {people.map((person) => <option key={person} value={person}>{person}</option>)}
           </select>
         </td>
-        <td style={{ ...imsTableCellStyle, minWidth: 180 }}>
-          {step.state === "Not started" ? <span style={muted}>Not signed</span> : (
+        <td style={fitCell}>
+          {step.state === "Not started" ? <div style={{ ...muted, marginBottom: 6 }}>Not signed</div> : (
             <>
               <strong style={{ color: step.state === "Problem" ? "#B3200F" : step.state === "Passed" ? "#1E6B3A" : "#53565A" }}>{step.state}</strong>
               <div style={muted}>{step.signed_by_name}{step.signed_at ? `, ${new Date(step.signed_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}` : ""}</div>
@@ -326,6 +334,11 @@ function RunStepRow({ step, showStage, people, canEdit, onAssign, files, onOpenF
               {step.past_hold ? <div style={{ ...muted, color: "#B3200F", fontWeight: 700 }}>Signed past a hold</div> : null}
             </>
           )}
+          {signHref ? (
+            <div style={{ margin: "6px 0" }}>
+              <ImsButton variant={step.state === "Not started" || step.state === "Problem" ? "primary" : "secondary"} onClick={() => window.location.assign(signHref)}>{step.state === "Not started" || step.state === "Problem" ? "Sign off" : "View"}</ImsButton>
+            </div>
+          ) : null}
           {files.map((file) => <div key={file.id}><button type="button" onClick={() => onOpenFile(file.file_path)} style={{ background: "none", border: "none", padding: 0, color: imsColours.brand, fontWeight: 700, cursor: "pointer", fontSize: 13 }}>{file.file_name}</button></div>)}
         </td>
       </tr>
@@ -558,9 +571,10 @@ function NewItp({
             <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>Steps read ({steps.length} of {read.steps.length})</h3>
             <p style={{ ...muted, margin: "0 0 8px" }}>Untick anything that should not be on the checklist, and correct wording where the reader got it wrong.</p>
             <div style={{ overflowX: "auto", maxHeight: 520, overflowY: "auto" }}>
-              <table style={imsTableStyle}>
+              <table style={fitTable}>
+                <colgroup><col style={{ width: "8%" }} /><col style={{ width: "10%" }} /><col style={{ width: "66%" }} /><col style={{ width: "16%" }} /></colgroup>
                 <thead>
-                  <tr>{["Keep", "No.", "Activity", "Acceptance", "Enshore point"].map((heading) => <th key={heading} style={imsTableHeadStyle}>{heading}</th>)}</tr>
+                  <tr>{["Keep", "No.", "Activity and acceptance", "Point"].map((heading) => <th key={heading} style={fitHead}>{heading}</th>)}</tr>
                 </thead>
                 <tbody>
                   {read.steps.map((original, index) => {
@@ -572,11 +586,9 @@ function NewItp({
                           <input type="checkbox" aria-label={`Keep step ${step.number}`} checked={!excluded.has(index)} onChange={() => setExcluded((current) => { const next = new Set(current); if (next.has(index)) next.delete(index); else next.add(index); return next; })} />
                         </td>
                         <td style={{ ...imsTableCellStyle, fontWeight: 800, whiteSpace: "nowrap" }}>{step.number}</td>
-                        <td style={{ ...imsTableCellStyle, minWidth: 260 }}>
-                          <textarea aria-label={`Activity ${step.number}`} style={{ ...imsInputStyle, minHeight: 56, resize: "vertical" }} value={step.activity} onChange={(event) => setEdits((current) => ({ ...current, [index]: { ...current[index], activity: event.target.value } }))} />
-                        </td>
-                        <td style={{ ...imsTableCellStyle, minWidth: 280 }}>
-                          <textarea aria-label={`Acceptance ${step.number}`} style={{ ...imsInputStyle, minHeight: 56, resize: "vertical" }} value={step.acceptance} onChange={(event) => setEdits((current) => ({ ...current, [index]: { ...current[index], acceptance: event.target.value } }))} />
+                        <td style={fitCell}>
+                          <textarea aria-label={`Activity ${step.number}`} style={{ ...imsInputStyle, width: "100%", minWidth: 0, minHeight: 44, resize: "vertical", fontWeight: 700 }} value={step.activity} onChange={(event) => setEdits((current) => ({ ...current, [index]: { ...current[index], activity: event.target.value } }))} />
+                          <textarea aria-label={`Acceptance ${step.number}`} placeholder="Acceptance criteria" style={{ ...imsInputStyle, width: "100%", minWidth: 0, minHeight: 44, resize: "vertical", marginTop: 6 }} value={step.acceptance} onChange={(event) => setEdits((current) => ({ ...current, [index]: { ...current[index], acceptance: event.target.value } }))} />
                         </td>
                         <td style={imsTableCellStyle}><Chip kind={kinds[code] || guessPointKind(code)} />{code ? <div style={muted}>{code}</div> : null}</td>
                       </tr>
