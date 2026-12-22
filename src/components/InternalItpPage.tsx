@@ -331,7 +331,6 @@ function RunStepRow({ step, showStage, people, canEdit, onAssign, files, onOpenF
               <div style={muted}>{step.signed_by_name || "Name not recorded"}{step.signed_at ? `, ${new Date(step.signed_at).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}` : ", date not recorded"}</div>
               {step.sign_note ? <div style={muted}>{step.sign_note}</div> : null}
               {step.no_evidence ? <div style={{ ...muted, color: "#8A5A00", fontWeight: 700 }}>No evidence</div> : null}
-              {step.past_hold ? <div style={{ ...muted, color: "#B3200F", fontWeight: 700 }}>Signed past a hold</div> : null}
             </>
           )}
           {signHref ? (

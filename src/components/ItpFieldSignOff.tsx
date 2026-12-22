@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { supabase } from "../lib/supabase";
 import { compressImageForUpload } from "../lib/imageCompress";
-import { applyQueued, nextOpenStep, openHoldsBefore, stepsFor, type SignAction, type SignableStep } from "../lib/itpSignOff";
+import { applyQueued, nextOpenStep, stepsFor, type SignAction, type SignableStep } from "../lib/itpSignOff";
 import { queueSignOff, queuedSignOffs, sendQueuedSignOffs, sendSignOff, type QueueEntry } from "../lib/itpOfflineQueue";
 
 type Step = SignableStep & { stage: string | null; activity: string; method: string | null; acceptance: string | null; record_required: string | null; role: string | null; party_codes: Record<string, string> | null; reconfirm: boolean };
@@ -158,7 +158,6 @@ export function ItpFieldSignOff() {
   const list = everyone || !mine.length ? steps : mine;
   // On a laptop there is always a step on show: the chosen one, else the first still to do.
   const step = steps.find((item) => item.id === current) || (wide ? list.find((item) => item.state === "Not started") || list[0] || null : null);
-  const holds = step ? openHoldsBefore(steps, step) : [];
   const waiting = queue.filter((item) => item.runId === runId).length;
   const signed = steps.filter((item) => item.state === "Passed" || item.state === "N/A").length;
 
@@ -174,8 +173,6 @@ export function ItpFieldSignOff() {
     if (!step || !saved || busy) return;
     const noEvidence = action === "Passed" && !files.length && !reconfirm;
     if (noEvidence && !window.confirm("No photo or file is attached. Sign it anyway? It will be recorded as signed without evidence.")) return;
-    const pastHold = action === "Passed" && holds.length > 0;
-    if (pastHold && !window.confirm(`Hold point ${holds.map((item) => item.step_number).join(", ")} has not been released. Sign anyway? It will be recorded as signed past a hold.`)) return;
     setBusy(true);
     try {
       const attached = await Promise.all(
@@ -184,7 +181,7 @@ export function ItpFieldSignOff() {
           return { id: newId(), name: small.name, type: small.type, data: await small.arrayBuffer() };
         }),
       );
-      const entry: QueueEntry = { id: newId(), stepId: step.id, runId, action, note: text.trim(), byName: saved.me.name, byEmail: saved.me.email, at: new Date().toISOString(), noEvidence, pastHold, files: attached };
+      const entry: QueueEntry = { id: newId(), stepId: step.id, runId, action, note: text.trim(), byName: saved.me.name, byEmail: saved.me.email, at: new Date().toISOString(), noEvidence, pastHold: false, files: attached };
       let stored = true;
       try {
         await queueSignOff(entry);
@@ -262,8 +259,7 @@ export function ItpFieldSignOff() {
       {wide ? <div style={{ ...muted, fontWeight: 800 }}>{step.stage}</div> : null}
       <strong style={{ fontSize: wide ? 21 : 17 }}>{wide ? step.step_number + "  " : ""}{step.activity}</strong>
       <div>{stateChip(step)}</div>
-      {step.point_kind === "hold" && step.state === "Not started" ? <div style={hold}>HOLD POINT: work should not carry on until this is signed.</div> : null}
-      {holds.length && step.state === "Not started" ? <div style={hold}>Hold {holds.map((item) => item.step_number).join(", ")} earlier in this checklist has not been released.</div> : null}
+      {step.point_kind === "hold" && step.state === "Not started" ? <div style={hold}>HOLD POINT</div> : null}
       {step.acceptance ? <div style={note}><strong>Pass if:</strong> {step.acceptance}</div> : null}
       {step.method ? <div style={muted}><strong>How:</strong> {step.method}</div> : null}
       {step.record_required ? <div style={muted}><strong>Record needed:</strong> {step.record_required}</div> : null}
@@ -288,7 +284,6 @@ export function ItpFieldSignOff() {
             <div>{step.signed_at ? new Date(step.signed_at).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Date not recorded"}</div>
             {step.sign_note ? <div>{step.sign_note}</div> : null}
             {step.no_evidence ? <div>Signed without evidence.</div> : null}
-            {step.past_hold ? <div>Signed past a hold.</div> : null}
           </div>
           {evidenceList}
           <button type="button" style={{ ...secondary, ...actionButton }} onClick={() => { setAsking("Reopened"); setReason(""); }}>Reopen this step</button>

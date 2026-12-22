@@ -32,10 +32,8 @@ export type QueuedSignOff = {
 
 export const isSettled = (state: string) => state === "Passed" || state === "N/A";
 
-// Hold points earlier in the checklist that have not been released. Signing past them is allowed, but warned and recorded.
-export function openHoldsBefore<T extends SignableStep>(steps: T[], step: SignableStep): T[] {
-  return steps.filter((other) => other.position < step.position && other.point_kind === "hold" && !isSettled(other.state));
-}
+// Steps are not always worked in number order, so nothing warns about steps left unsigned earlier in the list.
+// A hold point is marked on its own step only.
 
 // The checklist as it will be once the sign-offs still waiting on this device have been sent.
 export function applyQueued<T extends SignableStep>(steps: T[], queue: QueuedSignOff[]): T[] {
