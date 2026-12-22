@@ -328,7 +328,7 @@ function RunStepRow({ step, showStage, people, canEdit, onAssign, files, onOpenF
           {step.state === "Not started" ? <div style={{ ...muted, marginBottom: 6 }}>Not signed</div> : (
             <>
               <strong style={{ color: step.state === "Problem" ? "#B3200F" : step.state === "Passed" ? "#1E6B3A" : "#53565A" }}>{step.state}</strong>
-              <div style={muted}>{step.signed_by_name}{step.signed_at ? `, ${new Date(step.signed_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}` : ""}</div>
+              <div style={muted}>{step.signed_by_name || "Name not recorded"}{step.signed_at ? `, ${new Date(step.signed_at).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}` : ", date not recorded"}</div>
               {step.sign_note ? <div style={muted}>{step.sign_note}</div> : null}
               {step.no_evidence ? <div style={{ ...muted, color: "#8A5A00", fontWeight: 700 }}>No evidence</div> : null}
               {step.past_hold ? <div style={{ ...muted, color: "#B3200F", fontWeight: 700 }}>Signed past a hold</div> : null}
@@ -339,7 +339,7 @@ function RunStepRow({ step, showStage, people, canEdit, onAssign, files, onOpenF
               <ImsButton variant={step.state === "Not started" || step.state === "Problem" ? "primary" : "secondary"} onClick={() => window.location.assign(signHref)}>{step.state === "Not started" || step.state === "Problem" ? "Sign off" : "View"}</ImsButton>
             </div>
           ) : null}
-          {files.map((file) => <div key={file.id}><button type="button" onClick={() => onOpenFile(file.file_path)} style={{ background: "none", border: "none", padding: 0, color: imsColours.brand, fontWeight: 700, cursor: "pointer", fontSize: 13 }}>{file.file_name}</button></div>)}
+          {files.map((file) => <div key={file.id}><button type="button" onClick={() => onOpenFile(file.file_path)} style={{ background: "none", border: "none", padding: 0, color: imsColours.brand, fontWeight: 700, cursor: "pointer", fontSize: 13 }}>View {file.file_name}</button></div>)}
         </td>
       </tr>
     </>
